@@ -28,12 +28,14 @@ const kind = Object.fromEntries(KINDS.map(k => [k.id, k]));
 for (const k of KINDS) { k.level = k.on ? k.amount / 100 : 0; k.phase = .62; }
 // Points placed by touch. Each is a triangle of the skin and where in it (three weights that add up to 1).
 // Both poses share the same triangles, so a point is on the same spot of the body in each of them.
-const PRESSURE = '#7cc8ff';
+// A point is pressure or temperature. Pressure is white, because any hue would hint at warm or cold.
+const PRESSURE = '#e9ecf4', COLD = '#4aa3ff', MILD = '#cfd9d6', WARM = '#ffab40', HOT = '#ff5a1f';
 const points = [];
 let current = null;   // the selected point; while there is none, the panel shows the selected sensation
 // Size 1 is about 8 cm across. The slider grows it by a steady ratio, from a fingertip to a hand's length.
 const SIZE = { min: .4, max: 3 }, STRENGTH = { min: 10, max: 100, normal: 70 };
 const sizeAt = t => SIZE.min * (SIZE.max / SIZE.min) ** (t / 100), sizeSlider = size => Math.log(size / SIZE.min) / Math.log(SIZE.max / SIZE.min) * 100;
+const HEAT = { min: -100, max: 100, normal: 60 };   // from cold, through mild at 0, to hot
 const brightness = strength => .2 + .008 * strength;   // the weakest point is still easy to find
 let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -83,14 +85,14 @@ for (let i = 0; i < P.length / 3; i++) {
 for (const g of Object.values(skins)) g.setAttribute('along', new THREE.BufferAttribute(along, 2));
 
 const U = { lift: { value: 0 }, show: { value: 1 }, level: { value: new THREE.Vector4() }, phase: { value: new THREE.Vector4() }, scale: { value: 1 },
-  sharp: { value: 1 }, cT: { value: vec(PRESSURE) },
+  sharp: { value: 1 }, breath: { value: 0 },
   cF: { value: vec(kind.forehead.color) }, cS: { value: vec(kind.spine.color) }, cH: { value: vec(kind.heart.color) }, cC: { value: vec(kind.crown.color) },
   pF: { value: foreheadAt }, pH: { value: heartAt }, pC: { value: crownAt } };
 
 const COMMON = `
-uniform vec4 level, phase; uniform vec3 cF, cS, cH, cC, pF, pH, pC; uniform float scale, lift, show; uniform vec3 cT;
+uniform vec4 level, phase; uniform vec3 cF, cS, cH, cC, pF, pH, pC; uniform float scale, lift, show; uniform float breath;
 // each placed point has its own values for these
-uniform vec3 spotAt; uniform float spotLevel, spotSize;
+uniform vec3 spotAt, spotX, spotY, spotTint; uniform float spotLevel, spotSize, spotPress, spotHeat;
 // a wave with a clear front that climbs from 0 to 1 and leaves a fading trail below it
 float rise(float s){ float k = fract(phase.y - s * .9); return exp(-k * 3.4) * smoothstep(0., .05, k) * 1.2; }
 // the same wave, with a soft front, for light that reaches the skin
@@ -218,7 +220,7 @@ parts.spine.push(layer(sparks(110, (i, a, b) => { b[i * 3] = random(); b[i * 3 +
 const disc = (size, strength, color, level, options, uniforms = {}) => layer(new THREE.PlaneGeometry(size, size), mat(`varying vec2 u; void main(){ u = uv * 2. - 1.;
       vec4 e = modelViewMatrix * vec4(0., 0., 0., 1.); e.xy += position.xy * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * e; }`,
     `uniform vec3 tint; varying vec2 u; void main(){ float a = max(0., 1. - length(u)); gl_FragColor = vec4(tint * a * a * ${strength.toFixed(2)} * ${level}, 1.); }`,
-    options, { ...uniforms, tint: { value: vec(color) } }), 3);
+    options, { tint: { value: vec(color) }, ...uniforms }), 3);
 const halo = (id, at, size, strength, axis, options = inside) => {
   const m = disc(size, strength, kind[id].color, `level.${axis}`, options);
   m.position.copy(at); parts[id].push(m);
@@ -239,18 +241,35 @@ for (const g of Object.values(skins)) g.setAttribute('dent', dent);
 const patchV = `${PRESS} invariant gl_Position; attribute float near; varying vec3 vQ; varying float vR;
 void main(){ vQ = position; vR = near; vec4 e = modelViewMatrix * vec4(press(position), 1.); gl_Position = projectionMatrix * e; }`;   // the same sums as the skin, to land on the same depth
 const patchF = `varying vec3 vQ; varying float vR;
+// One arm of a frost star, repeated six times, with side branches that get shorter towards the tip.
+float frost(vec2 q, float reach){
+  float r = length(q), a = mod(atan(q.y, q.x) + .5236, 1.0472) - .5236, x = r * cos(a), y = abs(r * sin(a));
+  float thin = max(.0008, fwidth(r) * .7);
+  float arm = 1. - smoothstep(thin, thin * 2., y);
+  float along = x - y * .577, twig = abs(mod(along, .0085) - .00425) * .866;
+  float branch = (1. - smoothstep(thin * .8, thin * 1.8, twig)) * step(.006, along) * step(y, .42 * (reach - along));
+  return max(arm, branch * .8) * (1. - smoothstep(reach * .92, reach, r)); }
 void main(){
-  // the forehead's still weight and tight rings, but smaller, and only on skin close to the point
-  float d = distance(vQ, spotAt) / spotSize, rings = .55 + .45 * cos(d * 620. + 3.9);
-  float a = 1.35 * exp(-d * d / .00022) + .6 * rings * exp(-d * d / .0010);
-  gl_FragColor = vec4(cT * spotLevel * (1. - smoothstep(.06, .11, vR / spotSize)) * a, 1.); }`;
+  vec3 q = (vQ - spotAt) / spotSize; float d = length(q), rings = .55 + .45 * cos(d * 620. + 3.9), a = 0.;
+  // pressure: the forehead's still weight and tight rings, but smaller
+  float weight = 1.35 * exp(-d * d / .00022) + .6 * rings * exp(-d * d / .0010);
+  // warm: a wide soft glow without edges, that slowly breathes
+  float wide = .00062 * (1. + .75 * breath), glow = (.75 + .4 * breath) * exp(-d * d / wide);
+  // cold: a still star of frost with crisp lines, on a thin film that ends sharply
+  float reach = .040, film = .20 * (1. - smoothstep(reach * .9, reach, d)) + .35 * exp(-d * d / .00012);
+  float ice = film + 1.1 * frost(vec2(dot(q, spotX), dot(q, spotY)), reach);
+  float mild = .45 * exp(-d * d / .0005), k = abs(spotHeat);
+  a = mix(mix(mild, spotHeat < 0. ? ice : glow, smoothstep(0., .35, k)) * (.55 + .45 * k), weight, spotPress);
+  // only on skin close to the point
+  gl_FragColor = vec4(spotTint * spotLevel * (1. - smoothstep(.06, .11, vR / spotSize)) * a, 1.); }`;
 function dress() {
-  const u = { spotAt: { value: new THREE.Vector3() }, spotLevel: { value: 0 }, spotSize: { value: 1 } };
+  const u = { spotAt: { value: new THREE.Vector3() }, spotLevel: { value: 0 }, spotSize: { value: 1 }, spotX: { value: new THREE.Vector3(1, 0, 0) }, spotY: { value: new THREE.Vector3(0, 1, 0) },
+    spotTint: { value: vec(PRESSURE) }, spotPress: { value: 1 }, spotHeat: { value: 0 } };
   const group = new THREE.Group(), rings = new THREE.Group(); group.visible = false; figure.add(group);
   const patches = [[THREE.BackSide, 0], [THREE.FrontSide, 2]].map(([side, order]) => layer(body, mat(patchV, patchF, { ...glow, side, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }, u), order));
   // The halo is seen through the body too, so that a point on the far side or on the edge of a hand is not lost.
-  const halo = disc(.15, .5, PRESSURE, 'spotLevel', inside, u);
-  rings.add(...pressRings('cT', 'spotLevel', '.62', u)); group.add(...patches, rings, halo);
+  const halo = disc(.15, .5, PRESSURE, 'spotLevel * (1. + (1. - spotPress) * max(spotHeat, 0.) * (breath - .3))', inside, { ...u, tint: u.spotTint });
+  rings.add(...pressRings('spotTint', 'spotLevel * spotPress', '.62', u)); group.add(...patches, rings, halo);
   return { u, group, rings, halo, patches, out: new THREE.Vector3() };
 }
 dress();   // never shown: it keeps the shaders ready, so that placing a point does not stutter
@@ -288,6 +307,10 @@ let pressed = true;   // the dents need working out again
 function followSkin(p) {
   p.rings.position.copy(onSkin(p, pose, 'position', p.u.spotAt.value)); p.halo.position.copy(p.u.spotAt.value);
   p.rings.quaternion.setFromUnitVectors(OUT, onSkin(p, pose, 'normal', p.out).normalize());
+  // Two directions along the skin, taken from the point's own triangle, so that frost turns with a limb.
+  const { spotX, spotY } = p.u, side = skins[pose].attributes.position, [a, b] = [0, 1].map(j => T[p.triangle * 3 + j]);
+  spotX.value.fromBufferAttribute(side, b).sub(corner.fromBufferAttribute(side, a)); spotX.value.addScaledVector(p.out, -spotX.value.dot(p.out)).normalize();
+  spotY.value.crossVectors(p.out, spotX.value);
   const { position, normal } = skins[pose].attributes; p.patch.setAttribute('position', position); p.patch.setAttribute('normal', normal); p.patch.setAttribute('dent', dent);
   pressed = true;
 }
@@ -297,21 +320,28 @@ function resize(p) {
   const n = p.reached.findIndex(d => d > .11 * p.size); p.patch.setDrawRange(0, (n < 0 ? p.reached.length : n) * 3);
   pressed = true;
 }
+// Colour and shape of a point, from its type and temperature.
+function tune(p) {
+  const t = p.heat / 100, press = p.type === 'pressure';
+  const [from, to, k] = t < 0 ? [MILD, COLD, Math.min(1, -t * 1.6)] : t < .5 ? [MILD, WARM, t * 2] : [WARM, HOT, t * 2 - 1];
+  p.u.spotTint.value.copy(press ? vec(PRESSURE) : vec(from).lerp(vec(to), k)); p.u.spotPress.value = press ? 1 : 0; p.u.spotHeat.value = press ? 0 : t;
+  pressed = true;
+}
 function pressSkin() {
   const q = skins[pose].attributes.position.array, d = dent.array; d.fill(0);
-  for (const p of points) { const at = p.u.spotAt.value, depth = .006 * Math.sqrt(p.size) * p.level * p.bright;
+  for (const p of points) { if (p.type !== 'pressure') continue; const at = p.u.spotAt.value, depth = .006 * Math.sqrt(p.size) * p.level * p.bright;
     for (const v of p.skin) { const i = v * 3, t = Math.hypot(q[i] - at.x, q[i + 1] - at.y, q[i + 2] - at.z) / (.022 * p.size); if (t > 3) continue;
       const a = depth * Math.exp(-t * t) * (1 - THREE.MathUtils.smoothstep(p.near[v] / p.size, .06, .11)); d[i] -= p.out.x * a; d[i + 1] -= p.out.y * a; d[i + 2] -= p.out.z * a; } }
   dent.needsUpdate = true; pressed = false;
 }
 function place(p, { triangle, weights }) { Object.assign(p, { triangle, weights, level: 0 }); measureNear(p); followSkin(p); resize(p); }
-function addPoint(spot, size = 1, strength = STRENGTH.normal) { const p = { ...dress(), size, strength, bright: 1, gone: false }; place(p, spot); points.push(p); return p; }
+function addPoint(spot, { type = 'pressure', size = 1, strength = STRENGTH.normal, heat = HEAT.normal } = {}) { const p = { ...dress(), type, size, strength, heat, bright: 1, gone: false }; place(p, spot); tune(p); points.push(p); return p; }
 const placed = () => points.filter(p => !p.gone);
-function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(({ triangle, weights, size, strength }) => ({ triangle, weights, size, strength }))));
+function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(({ triangle, weights, type, size, strength, heat }) => ({ triangle, weights, type, size, strength, heat }))));
   localStorage.removeItem(KEY + '-point'); } catch {} }
 function stepPoints(dt) {
   for (const p of [...points]) {
-    const goal = p.gone ? 0 : 1, bright = brightness(p.strength) / brightness(STRENGTH.normal);
+    const goal = p.gone ? 0 : 1, bright = p.type === 'pressure' ? brightness(p.strength) / brightness(STRENGTH.normal) : 1;   // a temperature is its own strength
     if (p.level !== goal || p.bright !== bright) pressed = true;
     p.bright = bright; p.level += (goal - p.level) * (1 - Math.exp(-dt * 9)); if (Math.abs(goal - p.level) < .002) p.level = goal;
     p.u.spotLevel.value = p.level * bright * U.show.value; p.group.visible = p.level > 0;
@@ -341,7 +371,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(KEY + '-points')) ?? [JSON.parse(localStorage.getItem(KEY + '-point'))];
   const within = (v, { min, max }, normal) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : normal;
   for (const s of saved) if (s && Number.isInteger(s.triangle) && s.triangle >= 0 && s.triangle < T.length / 3 && s.weights?.length === 3 && s.weights.every(Number.isFinite))
-    addPoint(s, within(s.size, SIZE, 1), within(s.strength, STRENGTH, STRENGTH.normal));
+    addPoint(s, { type: s.type === 'temperature' ? s.type : 'pressure', size: within(s.size, SIZE, 1), strength: within(s.strength, STRENGTH, STRENGTH.normal), heat: within(s.heat, HEAT, HEAT.normal) });
 } catch {}
 let close = false, closeTo = null, angle = .42, move = null;
 const wholeDistance = () => { const t = Math.tan(camera.fov * Math.PI / 360); return nextPose === 'sit' ? Math.max(TOP.sit * .74 / t, .60 / t / camera.aspect) : Math.max(H * .60 / t, .40 / t / camera.aspect); };
@@ -385,7 +415,7 @@ function paint() {
     const on = !current && k.id === selected; row.classList.toggle('sel', on); row.children[0].setAttribute('aria-pressed', on); row.children[1].setAttribute('aria-checked', k.on); }
   const own = !!current, k = kind[selected];
   paintPoint();
-  $('of-kind').hidden = own; $('of-point').hidden = !own;
+  $('of-kind').hidden = $('list').hidden = own; $('of-point').hidden = $('types').hidden = !own;
   document.documentElement.style.setProperty('--c', own ? PRESSURE : k.color);
   $('pose').textContent = nextPose === 'sit' ? 'Stand' : 'Sit'; $('v-close').textContent = close ? 'Whole' : 'Closer'; $('play').textContent = playing ? 'Pause' : 'Play';
   if (own) return;
@@ -452,16 +482,21 @@ view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointer
   if (press?.id === e.pointerId) {
     if (press.point) current = press.point;
     else if (!press.found) current = null;
-    else { if (current) place(current, press.found); else current = addPoint(press.found); savePoints(); }
+    else { if (current) place(current, press.found); else current = addPoint(press.found, latest); savePoints(); }
     paint(); }
   press = null; });
 view.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); press = null; });
+let latest = {};   // a new point starts as the same kind of point as the last one changed
 function paintPoint() {
   const tap = matchMedia('(pointer: fine)').matches ? 'Click' : 'Tap', p = current, n = placed().length;
   $('point').classList.toggle('sel', !!p); $('remove').hidden = $('done').hidden = !p;
   $('title').textContent = p ? 'Your point' : n ? `${n} ${n > 1 ? 'points' : 'point'}` : 'No points yet';
-  $('hint').textContent = p ? `${tap} to move it` : n ? `${tap} the body to add one, or a point to change it` : `${tap} the body to place a pressure point`;
+  $('hint').textContent = p ? `${tap} to move it` : n ? `${tap} the body to add one, or a point to change it` : `${tap} the body to place a point`;
   if (!p) return;
+  for (const b of $('types').children) b.setAttribute('aria-pressed', b.dataset.type === p.type);
+  const press = p.type === 'pressure'; $('row-strength').hidden = !press; $('row-heat').hidden = press;
+  $('heat').value = p.heat; $('o-heat').textContent = p.heat <= -55 ? 'Cold' : p.heat <= -15 ? 'Cool' : p.heat < 15 ? 'Mild' : p.heat < 75 ? 'Warm' : 'Hot';
+  $('heat').setAttribute('aria-valuetext', $('o-heat').textContent);
   const t = sizeSlider(p.size), { min, max } = STRENGTH;
   $('size').value = t; $('size').style.setProperty('--p', `${t}%`);
   $('strength').value = p.strength; $('strength').style.setProperty('--p', `${(p.strength - min) / (max - min) * 100}%`);
@@ -470,6 +505,9 @@ function paintPoint() {
 }
 $('done').addEventListener('click', () => { current = null; paint(); });
 $('size').addEventListener('input', e => { if (!current) return; current.size = sizeAt(+e.target.value); resize(current); paint(); savePoints(); });
+$('types').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
+  current.type = b.dataset.type; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
+$('heat').addEventListener('input', e => { if (!current) return; current.heat = +e.target.value; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
 $('strength').addEventListener('input', e => { if (!current) return; current.strength = +e.target.value; paint(); savePoints(); });
 $('remove').addEventListener('click', () => { current.gone = true; current = null; savePoints(); paint(); });
 
@@ -493,7 +531,10 @@ function measure(ms) {
 
 // ---------- Drawing ----------
 const AXES = { forehead: 'x', spine: 'y', heart: 'z', crown: 'w' };
+let breathing = .25;
 function step(dt) {
+  if (playing) breathing = (breathing + dt / 5) % 1;   // one breath every five seconds
+  U.breath.value = .5 - .5 * Math.cos(breathing * 2 * Math.PI);
   // changing pose: the figure fades out, moves, and fades back in
   U.show.value = nextPose !== pose ? Math.max(0, U.show.value - dt * 4) : Math.min(1, U.show.value + dt * 2.5);
   if (nextPose !== pose && U.show.value === 0) wear(nextPose);
