@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap anywhere on the body to place a pressure point, then set its size and strength. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of pressure points, each with its own size and strength. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -28,13 +28,13 @@ aside{background:var(--panel);padding:12px 16px 16px;display:grid;gap:10px;align
 h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 .wide{display:none}
 [hidden]{display:none!important}
-#point{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;border-radius:12px}
+#point{display:flex;align-items:center;gap:0;min-height:48px;border-radius:12px}
 #point.sel{background:var(--on)}
-#hint{margin:0;color:var(--soft);font-size:15px}
-#pick-point{flex:1;text-align:left;padding:2px 0 2px 12px;font-weight:500;line-height:1.25}
-#move{display:block;color:var(--soft);font-size:14px;font-weight:400}
-#remove{padding:0 14px;font-size:15px;flex:none;border-radius:12px}
-#remove:hover{background:#2c403c}
+#point p{flex:1;margin:0;padding:3px 0 3px 12px;line-height:1.25}
+#title{display:block;font-weight:500}
+#hint{color:var(--soft);font-size:14px}
+#point button{padding:0 11px;font-size:15px;flex:none;border-radius:12px}
+#point button:hover{background:#2c403c}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 52px;border-radius:12px;align-items:center}
 .row.sel{background:var(--on)}
@@ -64,15 +64,15 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 </head>
 <body>
 <main>
-  <canvas id="view" aria-label="3D figure of light. Drag to turn it, pinch or scroll to zoom, tap to place a pressure point."></canvas>
+  <canvas id="view" aria-label="3D figure of light. Drag to turn it, pinch or scroll to zoom, tap to place a pressure point, tap a point to select it."></canvas>
   <div id="fps"><span id="rate" aria-live="off">Loading</span><br><button id="test">Test speed</button></div>
   <div id="views"><button id="v-front">Front</button><button id="v-side">Side</button><button id="v-back">Back</button><button id="v-close">Closer</button><button id="pose">Sit</button><button id="play">Pause</button></div>
   <div id="msg" role="status">Loading the body</div>
 </main>
 <aside>
   <h1>Body sensations</h1>
-  <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or your own point, to adjust it.</p>
-  <div id="point"><p id="hint"></p><button id="pick-point" hidden>Your point<span id="move"></span></button><button id="remove" hidden>Remove</button></div>
+  <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or one of your own points, to adjust it.</p>
+  <div id="point"><p role="status"><b id="title"></b><span id="hint"></span></p><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
   <div id="list"></div>
   <div id="of-kind">
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>
