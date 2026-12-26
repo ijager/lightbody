@@ -1,3 +1,37 @@
 # Lightbody
 
 Shows bodily sensations on a 3D body in the browser.
+
+## Sensations prototype
+
+`sensations-prototype/` is a first prototype: a translucent figure of light, standing or seated cross-legged, with four sensations (forehead, spine, heart, crown) that can be switched on and off and adjusted in intensity and speed.
+
+### Run it
+
+There is no build step. The page uses JavaScript modules, so it needs a local web server rather than opening the file directly:
+
+```sh
+python3 -m http.server 8000 --directory sensations-prototype
+```
+
+Then open http://localhost:8000. An internet connection is needed: Three.js 0.180.0 loads from jsDelivr and the font from Google Fonts.
+
+### Files
+
+- `index.html`: the page and its styles
+- `app.js`: the 3D scene, the sensations and the controls
+- `body.js`: the body mesh in both poses (generated, do not edit by hand)
+- `source/build_body.py`: generates `body.js`
+
+### The body model
+
+The body is made from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, blended from its female and male shapes. MakeHuman's core assets are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain).
+
+`body.js` is included, so rebuilding is only needed to change the body or its poses. The script needs Python 3 with NumPy and a MakeHuman checkout, and writes intermediate files to `/tmp/w/src`:
+
+```sh
+mkdir -p /tmp/w/src
+python3 sensations-prototype/source/build_body.py path/to/makehuman body.js
+```
+
+Two optional arguments follow: another base mesh file, and a forearm roll in degrees for the seated pose (default 0). The values used for the included `body.js` were not recorded, so compare the result before replacing it.
