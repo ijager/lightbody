@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap anywhere on the body to place a pressure point. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -27,6 +27,11 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;min-height:
 aside{background:var(--panel);padding:12px 16px 16px;display:grid;gap:10px;align-content:start;overflow:auto}
 h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 .wide{display:none}
+#point{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+#hint{margin:0;color:var(--soft);font-size:15px}
+#remove{background:var(--on);border-radius:10px;padding:0 14px;font-size:15px;flex:none}
+#remove:hover{background:#2c403c}
+#remove[hidden]{display:none}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 52px;border-radius:12px;align-items:center}
 .row.sel{background:var(--on)}
@@ -56,7 +61,7 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 </head>
 <body>
 <main>
-  <canvas id="view" aria-label="3D figure of light. Drag to turn it, pinch or scroll to zoom."></canvas>
+  <canvas id="view" aria-label="3D figure of light. Drag to turn it, pinch or scroll to zoom, tap to place a pressure point."></canvas>
   <div id="fps"><span id="rate" aria-live="off">Loading</span><br><button id="test">Test speed</button></div>
   <div id="views"><button id="v-front">Front</button><button id="v-side">Side</button><button id="v-back">Back</button><button id="v-close">Closer</button><button id="pose">Sit</button><button id="play">Pause</button></div>
   <div id="msg" role="status">Loading the body</div>
@@ -64,6 +69,7 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 <aside>
   <h1>Body sensations</h1>
   <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation to change how strong and how fast it is.</p>
+  <div id="point"><p id="hint" role="status"></p><button id="remove" hidden>Remove</button></div>
   <div id="list"></div>
   <div>
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>

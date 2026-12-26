@@ -26,6 +26,10 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ selected,
   ...Object.fromEntries(KINDS.map(k => [k.id, { on: k.on, amount: k.amount, speed: k.speed }])) })); } catch {} };
 const kind = Object.fromEntries(KINDS.map(k => [k.id, k]));
 for (const k of KINDS) { k.level = k.on ? k.amount / 100 : 0; k.phase = .62; }
+// The point placed by touch: a triangle of the skin and where in it (three weights that add up to 1).
+// Both poses share the same triangles, so this is the same spot of the body in each of them.
+const PRESSURE = '#7cc8ff';
+let spot = null;
 let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- Scene ----------
@@ -74,26 +78,28 @@ for (let i = 0; i < P.length / 3; i++) {
 for (const g of Object.values(skins)) g.setAttribute('along', new THREE.BufferAttribute(along, 2));
 
 const U = { lift: { value: 0 }, show: { value: 1 }, level: { value: new THREE.Vector4() }, phase: { value: new THREE.Vector4() }, scale: { value: 1 },
+  spotAt: { value: new THREE.Vector3() }, spotOut: { value: new THREE.Vector3(0, 0, 1) }, spotLevel: { value: 0 }, cT: { value: vec(PRESSURE) },
   cF: { value: vec(kind.forehead.color) }, cS: { value: vec(kind.spine.color) }, cH: { value: vec(kind.heart.color) }, cC: { value: vec(kind.crown.color) },
   pF: { value: foreheadAt }, pH: { value: heartAt }, pC: { value: crownAt } };
 
 const COMMON = `
-uniform vec4 level, phase; uniform vec3 cF, cS, cH, cC, pF, pH, pC; uniform float scale, lift, show;
+uniform vec4 level, phase; uniform vec3 cF, cS, cH, cC, pF, pH, pC; uniform float scale, lift, show; uniform vec3 spotAt, spotOut, cT; uniform float spotLevel;
 // a wave with a clear front that climbs from 0 to 1 and leaves a fading trail below it
 float rise(float s){ float k = fract(phase.y - s * .9); return exp(-k * 3.4) * smoothstep(0., .05, k) * 1.2; }
 // the same wave, with a soft front, for light that reaches the skin
 float softRise(float s){ float k = fract(phase.y - s * .9); return exp(-k * 3.4) * smoothstep(0., .22, k) * 1.5; }
 `;
 const PRESS = `
-vec3 press(vec3 p, vec3 n){ float d = distance(p - vec3(0., lift, 0.), pF) / .034;
-  return p - vec3(0., 0., 1.) * exp(-d * d) * .011 * level.x * (1. + .35 * sin(phase.x * 6.283)); }`;
+vec3 press(vec3 p, float reach){ float d = distance(p - vec3(0., lift, 0.), pF) / .034, t = distance(p, spotAt) / .022;
+  return p - vec3(0., 0., 1.) * exp(-d * d) * .011 * level.x * (1. + .35 * sin(phase.x * 6.283))
+    - spotOut * exp(-t * t) * .006 * spotLevel * reach; }`;
 const mat = (vertexShader, fragmentShader, options, uniforms = {}) => new THREE.ShaderMaterial({
   uniforms: { ...U, ...uniforms }, vertexShader: COMMON + vertexShader, fragmentShader: COMMON + fragmentShader, ...options });
 
-const skinV = `${PRESS} attribute vec2 along; varying vec3 vN, vE, vP; varying vec2 vA;
-void main(){ vP = position - vec3(0., lift, 0.); vA = along; vN = normalize(normalMatrix * normal);
-  vec4 e = modelViewMatrix * vec4(press(position, normal), 1.); vE = -e.xyz; gl_Position = projectionMatrix * e; }`;
-const skinF = `uniform float back; varying vec3 vN, vE, vP; varying vec2 vA;
+const skinV = `${PRESS} attribute vec2 along; attribute float near; varying vec3 vN, vE, vP, vQ; varying vec2 vA; varying float vR;
+void main(){ vP = position - vec3(0., lift, 0.); vQ = position; vR = near; vA = along; vN = normalize(normalMatrix * normal);
+  vec4 e = modelViewMatrix * vec4(press(position, near), 1.); vE = -e.xyz; gl_Position = projectionMatrix * e; }`;
+const skinF = `uniform float back; varying vec3 vN, vE, vP, vQ; varying vec2 vA; varying float vR;
 void main(){
   float f = abs(dot(normalize(vN), normalize(vE)));
   float rim = pow(1. - f, 2.4);
@@ -103,6 +109,10 @@ void main(){
   float beat = 1. + .3 * sin(phase.x * 6.283);
   float rings = .55 + .45 * cos(d * 420. + phase.x * 6.283);
   c += cF * level.x * (1.25 * beat * exp(-d * d / .00042) + .55 * rings * exp(-d * d / .0021));
+  // the point placed by touch: the same still weight, smaller
+  d = distance(vQ, spotAt);
+  rings = .55 + .45 * cos(d * 620. + 3.9);
+  c += cT * spotLevel * vR * (1.35 * exp(-d * d / .00022) + .6 * rings * exp(-d * d / .0010));
   // spine: light from inside reaching the skin
   c += cS * level.y * vA.y * (.14 + .8 * softRise(vA.x));
   // heart: soft waves moving outwards over the chest
@@ -125,16 +135,15 @@ skin(mat(skinV, skinF, { ...glow }, { back: { value: 0 } }), 2);
 const ringGeo = new THREE.PlaneGeometry(.17, .17);
 const parts = { forehead: [], spine: [], heart: [], crown: [] };
 const slope = new THREE.Euler(-.2, 0, 0);
-for (let i = 0; i < 3; i++) {
-  const m = layer(ringGeo, mat(`uniform float i; varying vec2 u; varying float k;
-    void main(){ u = uv * 2. - 1.; k = fract(i / 3. + .12 - phase.x);
+const pressRings = (color, level, phase) => [0, 1, 2].map(i =>
+  layer(ringGeo, mat(`uniform float i; varying vec2 u; varying float k;
+    void main(){ u = uv * 2. - 1.; k = fract(i / 3. + .12 - ${phase});
       vec3 p = position * (.32 + .68 * k); p.z += .008 + .075 * k; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`,
     `varying vec2 u; varying float k; void main(){ float r = length(u);
       float a = (1. - smoothstep(.0, .10, abs(r - .78))) + .25 * (1. - smoothstep(.3, .78, r)) * step(k, .3);
-      gl_FragColor = vec4(cF * a * level.x * (1. - k) * smoothstep(0., .08, k), 1.); }`,
-    { ...glow, side: THREE.DoubleSide }, { i: { value: i } }), 4);
-  m.position.copy(foreheadAt); m.rotation.copy(slope); parts.forehead.push(m);
-}
+      gl_FragColor = vec4(${color} * a * ${level} * (1. - k) * smoothstep(0., .08, k), 1.); }`,
+    { ...glow, side: THREE.DoubleSide }, { i: { value: i } }), 4));
+for (const m of pressRings('cF', 'level.x', 'phase.x')) { m.position.copy(foreheadAt); m.rotation.copy(slope); parts.forehead.push(m); }
 
 // ---------- Spine: a column of light and rising sparks ----------
 const tubeV = `varying float s; varying vec3 vN, vE; void main(){ s = uv.x; vN = normalize(normalMatrix * normal);
@@ -203,11 +212,12 @@ parts.spine.push(layer(points(110, (i, a, b) => { b[i * 3] = random(); b[i * 3 +
 }
 
 // ---------- Soft halos, and a pool of light on the floor ----------
-const halo = (id, at, size, strength, axis, options = inside) => {
-  const m = layer(new THREE.PlaneGeometry(size, size), mat(`varying vec2 u; void main(){ u = uv * 2. - 1.;
+const disc = (size, strength, color, level, options) => layer(new THREE.PlaneGeometry(size, size), mat(`varying vec2 u; void main(){ u = uv * 2. - 1.;
       vec4 e = modelViewMatrix * vec4(0., 0., 0., 1.); e.xy += position.xy; gl_Position = projectionMatrix * e; }`,
-    `uniform vec3 tint; varying vec2 u; void main(){ float a = max(0., 1. - length(u)); gl_FragColor = vec4(tint * a * a * ${strength.toFixed(2)} * level.${axis}, 1.); }`,
-    options, { tint: { value: vec(kind[id].color) } }), 3);
+    `uniform vec3 tint; varying vec2 u; void main(){ float a = max(0., 1. - length(u)); gl_FragColor = vec4(tint * a * a * ${strength.toFixed(2)} * ${level}, 1.); }`,
+    options, { tint: { value: vec(color) } }), 3);
+const halo = (id, at, size, strength, axis, options = inside) => {
+  const m = disc(size, strength, kind[id].color, `level.${axis}`, options);
   m.position.copy(at); parts[id].push(m);
 };
 halo('forehead', foreheadAt, .20, .30, 'x', glow);
@@ -217,13 +227,51 @@ const floor = layer(new THREE.PlaneGeometry(1.5, 1.5), mat('varying vec2 u; void
   'varying vec2 u; void main(){ float a = max(0., 1. - length(u)); gl_FragColor = vec4(vec3(.42, .62, .58) * a * a * .42, 1.); }', { ...glow, side: THREE.DoubleSide }), -1);
 figure.add(floor); floor.rotation.x = -Math.PI / 2;
 
+// ---------- The point placed by touch ----------
+const spotRings = new THREE.Group(); figure.add(spotRings); spotRings.scale.setScalar(.6); spotRings.visible = false;
+spotRings.add(...pressRings('cT', 'spotLevel', '.62'));
+// Seen through the body too, so that a point on the far side or on the edge of a hand is not lost.
+const spotHalo = disc(.15, .5, PRESSURE, 'spotLevel', inside); figure.add(spotHalo);
+// 1 on skin near the point, 0 elsewhere. Measured along the skin, so that a point on one finger
+// or on a thigh does not light up the next finger or the hand resting there.
+const near = new THREE.BufferAttribute(new Float32Array(P.length / 3), 1);
+for (const g of Object.values(skins)) g.setAttribute('near', near);
+const T = triangles.array;
+let neighbours = null;
+function measureNear() {
+  if (!neighbours) { neighbours = Array.from({ length: near.count }, () => new Set());
+    for (let i = 0; i < T.length; i += 3) for (let j = 0; j < 3; j++) { const a = T[i + j], b = T[i + (j + 1) % 3]; neighbours[a].add(b); neighbours[b].add(a); } }
+  const corners = [0, 1, 2].map(j => T[spot.triangle * 3 + j]), p = [0, 1, 2].map(k => corners.reduce((t, v, j) => t + spot.weights[j] * P[v * 3 + k], 0));
+  const gap = (v, x, y, z) => Math.hypot(P[v * 3] - x, P[v * 3 + 1] - y, P[v * 3 + 2] - z);
+  const far = new Map(corners.map(v => [v, gap(v, ...p)])), queue = [...corners];
+  while (queue.length) { const v = queue.shift(), d = far.get(v);
+    for (const w of neighbours[v]) { const e = d + gap(w, P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); if (e < .12 && e < (far.get(w) ?? 9)) { far.set(w, e); queue.push(w); } } }
+  near.array.fill(0);
+  for (const [v, d] of far) near.array[v] = 1 - THREE.MathUtils.smoothstep(d, .06, .11);
+  near.needsUpdate = true;
+}
+// Finds the spot again on the skin of the pose being shown.
+const corner = new THREE.Vector3(), OUT = new THREE.Vector3(0, 0, 1);
+function followSkin() {
+  if (!spot) return;
+  const g = skins[pose], blend = (name, to) => { to.set(0, 0, 0);
+    for (let j = 0; j < 3; j++) to.addScaledVector(corner.fromBufferAttribute(g.attributes[name], T[spot.triangle * 3 + j]), spot.weights[j]); return to; };
+  spotRings.position.copy(blend('position', U.spotAt.value)); spotHalo.position.copy(U.spotAt.value);
+  spotRings.quaternion.setFromUnitVectors(OUT, blend('normal', U.spotOut.value).normalize());
+}
+let spotOn = false, spotLevel = 0;
+function place(next) { spot = next; spotOn = true; spotLevel = 0; measureNear(); followSkin(); }
+function saveSpot() { try { spotOn ? localStorage.setItem(KEY + '-point', JSON.stringify(spot)) : localStorage.removeItem(KEY + '-point'); } catch {} }
+
 // ---------- Camera ----------
 const focus = { forehead: [foreheadAt, .85], spine: [at(H * .72, 0), 2.1], heart: [heartAt, 1.25], crown: [at(H * .985, .03), 1.0] };
 const TOP = { stand: H, sit: H + BODY.poses.sit.lift };
 let pose = 'stand', nextPose = 'stand';
 try { if (localStorage.getItem(KEY + '-pose') === 'sit') nextPose = 'sit'; } catch {}
-function wear(p) { pose = nextPose = p; for (const m of bodies) m.geometry = skins[p]; U.lift.value = torso.position.y = BODY.poses[p].lift; }
+function wear(p) { pose = nextPose = p; for (const m of bodies) m.geometry = skins[p]; U.lift.value = torso.position.y = BODY.poses[p].lift; followSkin(); }
 wear(nextPose);
+try { const s = JSON.parse(localStorage.getItem(KEY + '-point'));
+  if (s && Number.isInteger(s.triangle) && s.triangle >= 0 && s.triangle < T.length / 3 && s.weights?.length === 3 && s.weights.every(Number.isFinite)) place(s); } catch {}
 let close = false, angle = .42, move = null;
 const wholeDistance = () => { const t = Math.tan(camera.fov * Math.PI / 360); return nextPose === 'sit' ? Math.max(TOP.sit * .74 / t, .60 / t / camera.aspect) : Math.max(H * .60 / t, .40 / t / camera.aspect); };
 function look(jump) {
@@ -284,6 +332,45 @@ $('pose').addEventListener('click', () => { nextPose = nextPose === 'sit' ? 'sta
   try { localStorage.setItem(KEY + '-pose', nextPose); } catch {} });
 $('play').addEventListener('click', () => { playing = !playing; paint(); });
 
+// ---------- Placing a point ----------
+// A press that stays still places or moves the point. Anything that travels, or uses a second finger, only turns and zooms.
+const ray = new THREE.Raycaster(), screen = new THREE.Vector2();
+function skinUnder(x, y, slack) {
+  const box = $('view').getBoundingClientRect();
+  camera.updateMatrixWorld(); figure.updateMatrixWorld();
+  // The exact spot first, then just around it: an arm is thinner than a fingertip.
+  for (const r of [0, slack / 2, slack]) for (let i = 0; i < (r ? 8 : 1); i++) {
+    const a = i * Math.PI / 4;
+    screen.set((x + r * Math.cos(a) - box.left) / box.width * 2 - 1, 1 - (y + r * Math.sin(a) - box.top) / box.height * 2);
+    ray.setFromCamera(screen, camera);
+    const [hit] = ray.intersectObject(bodies[2], false);
+    if (hit) return { triangle: hit.faceIndex, weights: hit.barycoord.toArray() };
+  }
+  return null;
+}
+const fingers = new Set(); let press = null;
+const view = $('view');
+view.addEventListener('pointerdown', e => {
+  if (e.isPrimary) fingers.clear();   // in case the end of an earlier touch was never reported
+  fingers.add(e.pointerId); press = null;
+  if (fingers.size > 1 || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || nextPose !== pose || test) return;
+  const touch = e.pointerType !== 'mouse';
+  // Looked up now, because the figure may still be turning when the finger lifts.
+  press = { id: e.pointerId, x: e.clientX, y: e.clientY, reach: touch ? 9 : 4, found: skinUnder(e.clientX, e.clientY, touch ? 14 : 4) };
+});
+const travelled = e => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > press.reach) press = null; };
+view.addEventListener('pointermove', travelled);
+view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointerId);
+  if (press?.id === e.pointerId && press.found) { place(press.found); saveSpot(); paintSpot(); }
+  press = null; });
+view.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); press = null; });
+function paintSpot() {
+  const tap = matchMedia('(pointer: fine)').matches ? 'Click' : 'Tap';
+  $('hint').textContent = spotOn ? `${tap} another place to move the point` : `${tap} the body to place a pressure point`;
+  $('remove').hidden = !spotOn;
+}
+$('remove').addEventListener('click', () => { spotOn = false; saveSpot(); paintSpot(); });
+
 // ---------- Speed readout and test ----------
 let frames = 0, since = 0, slowSeconds = 0, test = null;
 $('test').addEventListener('click', () => { if (test) return;
@@ -315,11 +402,13 @@ function step(dt) {
     U.level.value[AXES[k.id]] = k.level * 1.25 * U.show.value; U.phase.value[AXES[k.id]] = k.phase % 1000;
     for (const m of parts[k.id]) m.visible = k.level > .002;
   }
+  spotLevel += ((spotOn ? 1 : 0) - spotLevel) * (1 - Math.exp(-dt * 9));
+  U.spotLevel.value = spotLevel * U.show.value; spotRings.visible = spotHalo.visible = spotLevel > .002;
   glide(dt); controls.update(); renderer.render(scene, camera);
 }
 let last = 0;
 function loop(now) { const ms = now - last; last = now; if (ms < 1000) { step(Math.min(ms, 100) / 1000); measure(ms); } requestAnimationFrame(loop); }
 
-paint(); size(); look(true); $('msg').textContent = '';
-if (window.__still) window.__still({ step, kind, wear, look, set: o => { if ('close' in o) close = o.close; if ('angle' in o) angle = o.angle; if (o.selected) selected = o.selected; look(true); paint(); } });
+paint(); paintSpot(); size(); look(true); $('msg').textContent = '';
+if (window.__still) window.__still({ camera, controls, spotAt: U.spotAt.value, spot: () => spotOn ? spot : null, step, kind, wear, look, set: o => { if ('close' in o) close = o.close; if ('angle' in o) angle = o.angle; if (o.selected) selected = o.selected; look(true); paint(); } });
 else requestAnimationFrame(loop);
