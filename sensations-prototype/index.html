@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each showing pressure or a temperature from cold to hot. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each showing pressure or a temperature from cold to hot, and draw paths for energy to flow along. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -14,6 +14,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Hanken Grotes
 main{position:relative;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-3px}
 canvas:active{cursor:grabbing}
+canvas.drawing{cursor:crosshair}
 #msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;color:var(--soft);pointer-events:none}
 #msg:empty{display:none}
 #views{position:absolute;right:10px;top:10px;display:grid;gap:6px}
@@ -34,7 +35,7 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #title{display:block;font-weight:500}
 #hint{color:var(--soft);font-size:14px}
 #point button{padding:0 11px;font-size:15px;flex:none;border-radius:12px}
-#point button:hover{background:#2c403c}
+@media(hover:hover){#point button:hover{background:#2c403c}}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 #types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 #types button{height:94px;display:grid;place-content:center;justify-items:center;gap:8px;border-radius:12px;font-weight:500}
@@ -42,6 +43,9 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #types i{width:38px;height:38px;border-radius:50%}
 #type-pressure i{background:radial-gradient(#e9ecf4 26%,#0000 30% 44%,#e9ecf4aa 48% 53%,#0000 57% 63%,#e9ecf466 67%,#0000 72%)}
 #type-temperature i{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 72%,#ff5a1f)}
+#of-flow{height:94px;display:grid;align-items:center}
+#reverse{background:var(--on);border-radius:12px;font-weight:500}
+@media(hover:hover){#reverse:hover{background:#2c403c}}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 52px;border-radius:12px;align-items:center}
 .row.sel{background:var(--on)}
 .name{text-align:left;padding-left:12px;font-weight:500}
@@ -72,17 +76,18 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 </head>
 <body>
 <main>
-  <canvas id="view" aria-label="3D figure of light. Drag to turn it, pinch or scroll to zoom, tap to place a point, tap a point to select it."></canvas>
+  <canvas id="view" aria-label="3D figure of light. Drag to turn it, pinch or scroll to zoom, tap to place a point, tap a point to select it. Press Draw flow to draw a path for energy to move along."></canvas>
   <div id="fps"><span id="rate" aria-live="off">Loading</span><br><button id="test">Test speed</button></div>
   <div id="views"><button id="v-front">Front</button><button id="v-side">Side</button><button id="v-back">Back</button><button id="v-close">Closer</button><button id="pose">Sit</button><button id="play">Pause</button></div>
   <div id="msg" role="status">Loading the body</div>
 </main>
 <aside>
   <h1>Body sensations</h1>
-  <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or one of your own points, to adjust it.</p>
-  <div id="point"><p role="status"><b id="title"></b><span id="hint"></span></p><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
+  <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or a point or flow of your own, to adjust it.</p>
+  <div id="point"><p role="status"><b id="title"></b><span id="hint"></span></p><button id="draw">Draw flow</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
   <div id="list"></div>
   <div id="types" role="group" aria-label="Kind of point" hidden><button data-type="pressure" id="type-pressure"><i></i>Pressure</button><button data-type="temperature" id="type-temperature"><i></i>Temperature</button></div>
+  <div id="of-flow" hidden><button id="reverse">Reverse direction</button></div>
   <div id="of-kind">
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>
     <div class="sl"><label for="speed" id="l-speed">Speed</label><input type="range" id="speed" min="0" max="3" step="0.1"><output id="o-speed"></output></div>
