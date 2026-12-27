@@ -39,6 +39,7 @@ const HEAT = { min: -100, max: 100, normal: 60 };   // from cold, through mild a
 // Beats a minute of a point that pulses, or 0 for one that is still. The fastest stays below three flashes a second,
 // the limit for people whom flashing light can harm.
 const BEAT = { still: 28, min: 32, max: 160 };
+const DUTY = { min: 10, max: 90, normal: 30 };   // the percentage of each beat that the point is on
 const brightness = strength => .2 + .008 * strength;   // the weakest point is still easy to find
 let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -335,8 +336,12 @@ function swell(p, by) {
   const size = p.size * by; p.u.spotSize.value = size; p.halo.scale.setScalar(size);
   p.rings.scale.set(size, size, Math.sqrt(size)).multiplyScalar(.6);   // large rings stay close to the skin
 }
-// The strength of a beat, from the time since it began: it hits fast and ebbs away, unlike the even swell of a breath.
-const hit = (t, period) => THREE.MathUtils.smoothstep(t, 0, .1) * Math.exp(-Math.max(0, t - .1) / Math.min(.35, period * .3));
+// The strength of a beat, from the time since it began. It hits fast, stays for the duty cycle's share of the beat and then
+// ebbs away, unlike the even swell of a breath. Counted at half strength, it is on for exactly that share.
+function hit(t, period, duty) {
+  const on = period * duty / 100, short = Math.min(on, period - on), rise = Math.min(.1, short * .5), fall = Math.min(.35, short * .8), end = rise / 2 + on, { smoothstep } = THREE.MathUtils;
+  return smoothstep(t, 0, rise) * (1 - smoothstep(t, end - fall / 2, end + fall / 2));
+}
 // Colour and shape of a point, from its type and temperature.
 function tune(p) {
   const t = p.heat / 100, press = p.type === 'pressure';
@@ -358,9 +363,9 @@ function pressSkin() {
   dent.needsUpdate = true; pressed = false;
 }
 function place(p, { triangle, weights }) { Object.assign(p, { triangle, weights, level: 0 }); measureNear(p); followSkin(p); resize(p); }
-function addPoint(spot, { type = 'pressure', size = 1, strength = STRENGTH.normal, heat = HEAT.normal, beat = 0 } = {}) { const p = { ...dress(), type, size, strength, heat, beat, bright: 1, push: 1, pulsing: 0, since: 0, gone: false }; place(p, spot); tune(p); points.push(p); return p; }
+function addPoint(spot, { type = 'pressure', size = 1, strength = STRENGTH.normal, heat = HEAT.normal, beat = 0, duty = DUTY.normal } = {}) { const p = { ...dress(), type, size, strength, heat, beat, duty, bright: 1, push: 1, pulsing: 0, since: 0, gone: false }; place(p, spot); tune(p); points.push(p); return p; }
 const placed = () => points.filter(p => !p.gone);
-function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(({ triangle, weights, type, size, strength, heat, beat }) => ({ triangle, weights, type, size, strength, heat, beat }))));
+function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(({ triangle, weights, type, size, strength, heat, beat, duty }) => ({ triangle, weights, type, size, strength, heat, beat, duty }))));
   localStorage.removeItem(KEY + '-point'); } catch {} }
 function stepPoints(dt) {
   for (const p of [...points]) {
@@ -370,7 +375,7 @@ function stepPoints(dt) {
     if (p.beat || p.pulsing) {
       const period = 60 / (p.beat || p.lastBeat); p.lastBeat = 60 / period; if (playing) p.since = (p.since + dt / period) % 1;   // counted in beats, so that a new speed does not make it jump
       p.pulsing += ((p.beat ? 1 : 0) - p.pulsing) * (1 - Math.exp(-dt * 9)); if (Math.abs((p.beat ? 1 : 0) - p.pulsing) < .002) p.pulsing = p.beat ? 1 : 0;
-      const now = hit(p.since * period, period), mix = (still, beating) => still + (beating - still) * p.pulsing;
+      const now = hit(p.since * period, period, p.duty), mix = (still, beating) => still + (beating - still) * p.pulsing;
       p.shine = mix(1, .45 + .95 * now); p.push = mix(1, .3 + 1.7 * now); swell(p, mix(1, 1 - SWELL * .3 + SWELL * 1.3 * now));
       p.u.spotPulse.value = p.pulsing; p.u.spotWave.value = Math.min(1, p.since * period / Math.min(.9, period)); if (p.type === 'pressure') pressed = true;
     }
@@ -487,7 +492,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(KEY + '-points')) ?? [JSON.parse(localStorage.getItem(KEY + '-point'))];
   const within = (v, { min, max }, normal) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : normal;
   for (const s of saved) if (s && Number.isInteger(s.triangle) && s.triangle >= 0 && s.triangle < T.length / 3 && s.weights?.length === 3 && s.weights.every(Number.isFinite))
-    addPoint(s, { type: s.type === 'temperature' ? s.type : 'pressure', size: within(s.size, SIZE, 1), strength: within(s.strength, STRENGTH, STRENGTH.normal), heat: within(s.heat, HEAT, HEAT.normal), beat: s.beat ? within(s.beat, BEAT, 0) : 0 });
+    addPoint(s, { type: s.type === 'temperature' ? s.type : 'pressure', size: within(s.size, SIZE, 1), strength: within(s.strength, STRENGTH, STRENGTH.normal), heat: within(s.heat, HEAT, HEAT.normal), beat: s.beat ? within(s.beat, BEAT, 0) : 0, duty: within(s.duty, DUTY, DUTY.normal) });
 } catch {}
 try {
   const isSpot = s => Array.isArray(s) && s.length === 4 && Number.isInteger(s[0]) && s[0] >= 0 && s[0] < T.length / 3 && s.every(Number.isFinite);
@@ -730,6 +735,7 @@ function paintPoint() {
   $('heat').setAttribute('aria-valuetext', $('o-heat').textContent);
   const pace = p.beat || BEAT.still; $('beat').value = pace; $('beat').style.setProperty('--p', `${(pace - BEAT.still) / (BEAT.max - BEAT.still) * 100}%`);
   $('o-beat').textContent = p.beat || 'Still'; $('beat').setAttribute('aria-valuetext', p.beat ? `${p.beat} a minute` : 'Still');
+  $('duty').disabled = !p.beat; $('duty').value = p.duty; $('duty').style.setProperty('--p', `${(p.duty - DUTY.min) / (DUTY.max - DUTY.min) * 100}%`); $('o-duty').textContent = `${p.duty}%`;
   const t = sizeSlider(p.size), { min, max } = STRENGTH;
   $('size').value = t; $('size').style.setProperty('--p', `${t}%`);
   $('strength').value = p.strength; $('strength').style.setProperty('--p', `${(p.strength - min) / (max - min) * 100}%`);
@@ -789,6 +795,7 @@ $('types').addEventListener('click', e => { const b = e.target.closest('button')
 $('heat').addEventListener('input', e => { if (!current) return; current.heat = +e.target.value; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
 $('beat').addEventListener('input', e => { if (!current) return; const pace = +e.target.value; if (!current.beat) current.since = 0;
   current.beat = pace < BEAT.min ? 0 : pace; paint(); savePoints(); });
+$('duty').addEventListener('input', e => { if (!current) return; current.duty = +e.target.value; paint(); savePoints(); });
 $('strength').addEventListener('input', e => { if (!current) return; current.strength = +e.target.value; paint(); savePoints(); });
 $('remove').addEventListener('click', () => { (current ?? flow).gone = true; current = flow = null; savePoints(); saveFlows(); paint(); });
 

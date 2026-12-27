@@ -92,6 +92,10 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
  #placements{height:auto;max-height:none}
  .sl{grid-template-columns:minmax(0,1fr) 48px}.sl input{grid-column:1/-1;grid-row:2}
 }
+.sl:has(:disabled){opacity:.4}
+.sl :disabled{cursor:default}
+/* a point has four sliders; a little lower, they fit where the others have two, so the body keeps its size */
+@media(max-width:859px){#types button{height:44px}#of-point .sl{min-height:0;height:34.5px}#of-point input{height:34px}}
 @media(max-width:380px){.name{padding-left:9px;font-size:15px}.sl{grid-template-columns:122px minmax(0,1fr) 40px;gap:6px}}
 @media(max-height:480px) and (max-width:859px){body{grid-template:minmax(0,1fr)/minmax(0,1fr) 330px}}
 @media(max-width:859px) and (min-height:481px){h1{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
@@ -121,6 +125,7 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
     <div class="sl" id="row-strength"><label for="strength">Point strength</label><input type="range" id="strength" min="10" max="100" step="1"><output id="o-strength"></output></div>
     <div class="sl" id="row-heat"><label for="heat">Temperature</label><input type="range" id="heat" min="-100" max="100" step="1"><output id="o-heat"></output></div>
     <div class="sl"><label for="beat">Pulses a minute</label><input type="range" id="beat" min="28" max="160" step="4"><output id="o-beat"></output></div>
+    <div class="sl"><label for="duty">Duty cycle</label><input type="range" id="duty" min="10" max="90" step="5"><output id="o-duty"></output></div>
   </div>
 </aside>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>

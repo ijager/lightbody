@@ -12,7 +12,7 @@ Shows bodily sensations on a 3D body in the browser.
 
 Pressure is a still white weight with tight rings. Warm is a soft glow that slowly breathes, and cold is a still star of frost, so the three differ in shape and movement as well as colour.
 
-Any point can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point, sends a ring out over the skin and ebbs away, which sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
+Any point can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point and sends a ring out over the skin. The duty cycle, from 10 to 90%, sets how much of each beat the point is on before it ebbs away. That sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
 
 **Draw flow** draws a path for energy to move along:
 
