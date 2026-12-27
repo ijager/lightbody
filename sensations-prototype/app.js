@@ -429,16 +429,16 @@ function pathIn(spots, which, to) {
 }
 function route(f) { if (f.spots.length > 1) { pathIn(f.spots, pose, f.path); f.u.len.value = lengthOf(f.path); } }
 function addFlow(spots, { amount = FLOW.amount, speed = FLOW.speed } = {}) {
-  const f = { ...dressFlow(), spots, amount, speed, level: 0, gone: false }; f.u.run.value = FLOW.gap * .3; route(f); flows.push(f); return f; }
+  const f = { ...dressFlow(), spots, amount, speed, level: 0, lit: 0, gone: false }; f.u.run.value = FLOW.gap * .3; route(f); flows.push(f); return f; }
 const drawn = () => flows.filter(f => !f.gone && f !== stroke?.flow);
 function saveFlows() { try { localStorage.setItem(KEY + '-flows', JSON.stringify(drawn().map(({ spots, amount, speed }) => ({ amount, speed,
   spots: spots.map(s => [s.triangle, ...s.weights.map(w => +w.toFixed(3))]) })))); } catch {} }
 function stepFlows(dt) {
   for (const f of [...flows]) {
-    const goal = f.gone ? 0 : f.amount / 100; f.level += (goal - f.level) * (1 - Math.exp(-dt * 7)); if (Math.abs(goal - f.level) < .002) f.level = goal;
+    const goal = f.gone ? 0 : f.amount / 100; f.lit += ((f === hovered ? 1 : 0) - f.lit) * (1 - Math.exp(-dt * 14)); f.level += (goal - f.level) * (1 - Math.exp(-dt * 7)); if (Math.abs(goal - f.level) < .002) f.level = goal;
     const { len, run, turns, power } = f.u;
     if (playing && len.value) { const d = dt * f.speed * FLOW.pace; run.value = (run.value + d) % FLOW.gap; turns.value = (turns.value + d / Math.max(len.value, .1)) % 1000; }
-    power.value = f.level * 1.4 * U.show.value; f.group.visible = f.level > 0 && len.value > 0;
+    power.value = Math.max(f.level, f.lit * .6) * (1 + .9 * f.lit) * 1.4 * U.show.value; f.group.visible = power.value > 0 && len.value > 0;
     if (f.gone && f.level === 0) { flows.splice(flows.indexOf(f), 1); figure.remove(f.group); f.group.traverse(m => m.material?.dispose()); }
   }
 }
@@ -554,27 +554,36 @@ function pointUnder(x, y, slack) {
   let best = null, least = 1;
   for (const p of placed()) { if (p === current) continue;
     figure.localToWorld(seen.copy(p.u.spotAt.value)); const away = seen.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
-    ray.set(eye, seen.clone().sub(eye).normalize());
-    const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .03) continue;   // behind other skin
+    const way = seen.clone().sub(eye).normalize();
     seen.project(camera); const d = Math.hypot((seen.x + 1) / 2 * box.width + box.left - x, (1 - seen.y) / 2 * box.height + box.top - y) / Math.max(slack, .022 * p.size * perMetre / away);
-    if (d < least) { least = d; best = p; } }
+    if (d >= least) continue;
+    ray.set(eye, way); const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .03) continue;   // behind other skin
+    least = d; best = p; }
   return best;
 }
-// The drawn flow under a finger, if it is on the near side of the body.
-function flowUnder(x, y, slack) {
-  const box = view.getBoundingClientRect(), spot = new THREE.Vector2(x, y), a = new THREE.Vector2(), b = new THREE.Vector2(), side = new THREE.Vector2();
-  let best = null, least = slack;
+// The drawn flow under a finger. All of its glow counts, because that is what looks like the flow. Through the body, where
+// the glow is faint, and while a point is selected, which may be moved close to a flow, only the middle of it does.
+function flowUnder(x, y, touch) {
+  const box = view.getBoundingClientRect(), perMetre = box.height / 2 / Math.tan(camera.fov * Math.PI / 360);
+  const spot = new THREE.Vector2(x, y), a = new THREE.Vector2(), b = new THREE.Vector2(), side = new THREE.Vector2(), narrow = touch ? 13 : 9, wide = touch ? 22 : 16;
+  const skinAt = skinUnder(x, y, 0), skin = skinAt && figure.localToWorld(onSkin(skinAt, pose, 'position', new THREE.Vector3()));
+  let best = null, least = 2;
   eye.setFromMatrixPosition(camera.matrixWorld);
-  for (const f of drawn()) { const near = [];
-    f.path.forEach((p, i) => { seen.copy(p).applyMatrix4(figure.matrixWorld).project(camera); a.copy(b); b.set((seen.x + 1) / 2 * box.width + box.left, (1 - seen.y) / 2 * box.height + box.top);
-      if (!i) return; side.subVectors(b, a); const t = ((spot.x - a.x) * side.x + (spot.y - a.y) * side.y) / (side.lengthSq() || 1);
-      near.push([a.clone().addScaledVector(side, Math.min(1, Math.max(0, t))).distanceTo(spot), p]); });
-    near.sort((m, n) => m[0] - n[0]);
-    for (const [d, p] of near.slice(0, 4)) { if (d >= least) break;
-      seen.copy(p).applyMatrix4(figure.matrixWorld); const away = seen.distanceTo(eye); ray.set(eye, seen.clone().sub(eye).normalize());
-      const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .045) continue;
-      least = d; best = f; break; } }
+  for (const f of drawn()) f.path.forEach((p, i) => {
+    figure.localToWorld(seen.copy(p)); const away = seen.distanceTo(eye), hidden = skin && skin.distanceTo(eye) < away - .07;
+    seen.project(camera); a.copy(b); b.set((seen.x + 1) / 2 * box.width + box.left, (1 - seen.y) / 2 * box.height + box.top); if (!i) return;
+    side.subVectors(b, a); const t = ((spot.x - a.x) * side.x + (spot.y - a.y) * side.y) / (side.lengthSq() || 1);
+    const d = a.clone().addScaledVector(side, Math.min(1, Math.max(0, t))).distanceTo(spot) / (hidden || current ? narrow : Math.max(wide, .034 * perMetre / away));
+    // a flow on the near side goes before one that shines through
+    if (d < 1 && d + (hidden ? 1 : 0) < least) { least = d + (hidden ? 1 : 0); best = f; } });
   return best;
+}
+// With a mouse, what a click would select lights up first.
+let hovered = null;
+function hover(e) {
+  const free = e?.pointerType === 'mouse' && !e.buttons && !drawing && !test && nextPose === pose, point = free && pointUnder(e.clientX, e.clientY, 8);
+  hovered = free && !point ? flowUnder(e.clientX, e.clientY, false) : null; if (hovered === flow) hovered = null;
+  view.classList.toggle('pick', !!(point || hovered));
 }
 
 // ---------- Drawing a flow ----------
@@ -624,17 +633,18 @@ view.addEventListener('pointerdown', e => {
   const touch = e.pointerType !== 'mouse';
   // Looked up now, because the figure may still be turning when the finger lifts.
   press = { id: e.pointerId, x: e.clientX, y: e.clientY, reach: touch ? 9 : 4, found: skinUnder(e.clientX, e.clientY, touch ? 14 : 4), point: pointUnder(e.clientX, e.clientY, touch ? 13 : 8),
-    flow: current ? null : flowUnder(e.clientX, e.clientY, touch ? 13 : 8) };   // a selected point can be moved onto a flow
+    flow: flowUnder(e.clientX, e.clientY, touch) };
 });
 const travelled = e => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > press.reach) press = null; };
-view.addEventListener('pointermove', travelled);
+view.addEventListener('pointermove', e => { travelled(e); hover(e); });
+view.addEventListener('pointerleave', () => hover());
 view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointerId);
   if (press?.id === e.pointerId) {
     if (press.point) { current = press.point; flow = null; }
-    else if (press.flow) flow = press.flow;
+    else if (press.flow) { flow = press.flow; current = null; }
     else if (!press.found || flow) current = flow = null;
     else { if (current) place(current, press.found); else current = addPoint(press.found, latest); savePoints(); }
-    paint(); }
+    hovered = null; view.classList.remove('pick'); paint(); }
   press = null; });
 view.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); press = null; });
 let latest = {};   // a new point starts as the same kind of point as the last one changed

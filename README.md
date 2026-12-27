@@ -15,7 +15,7 @@ Pressure is a still white weight with tight rings. Warm is a soft glow that slow
 **Draw flow** draws a path for energy to move along:
 
 - After pressing it, one stroke on the body draws the path, and energy runs in the direction of the stroke. A drag that starts beside the body, or two fingers, still turn the figure.
-- With nothing selected, a tap on a flow selects it. Sliders set its intensity and speed, and Reverse direction turns it around. A tap beside it, or Done, deselects.
+- A tap anywhere on the glow of a flow selects it, and a mouse lights it up first. Sliders set its intensity and speed, and Reverse direction turns it around. A tap beside it, or Done, deselects.
 - A stroke only continues over connected skin, so it does not jump from an arm to the hip behind it.
 
 The bright line shows on the side of the body where it was drawn. From the other side only a soft glow shines through.
