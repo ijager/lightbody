@@ -10,16 +10,17 @@ try {
 // ---------- What can be felt ----------
 const KEY = 'body-sensations-1';
 // The seven chakras: points with a fixed place and colour. All but the crown lie inside the body: the third eye in the
-// middle of the head, the others along the spine. The height is a share of the standing body's. The effects, sizes and
-// heights they start with are first guesses, to be tuned by feel.
+// middle of the head, the others along the spine. The height is a share of the standing body's.
+// Each has a lotus of its own, with the traditional number of petals. The thousand of the crown are three full rings here.
+// The effects, sizes and heights they start with are first guesses, to be tuned by feel.
 const CHAKRAS = [
-  { id: 'crown',     name: 'Crown',        color: '#c9a8ff', type: 'sparks', size: 1.7 },
-  { id: 'third-eye', name: 'Third eye',    color: '#8a90ff', height: .94, type: 'pressure', size: 1 },
-  { id: 'throat',    name: 'Throat',       color: '#63b4ff', height: .845, type: 'opening', size: .8 },
-  { id: 'heart',     name: 'Heart',        color: '#6fe3a1', height: .735, type: 'opening', size: 1.5 },
-  { id: 'solar',     name: 'Solar plexus', color: '#ffd84d', height: .665, type: 'opening', size: 1 },
-  { id: 'sacral',    name: 'Sacral',       color: '#ff9a4d', height: .59,  type: 'opening', size: 1 },
-  { id: 'root',      name: 'Root',         color: '#ff5f5f', height: .525, type: 'pressure', size: 1.3 },
+  { id: 'crown',     name: 'Crown',        color: '#c9a8ff', type: 'sparks', size: 1.7, petals: [28, 24, 20] },
+  { id: 'third-eye', name: 'Third eye',    color: '#8a90ff', height: .947, type: 'opening', size: .6, petals: [2] },
+  { id: 'throat',    name: 'Throat',       color: '#63b4ff', height: .845, type: 'opening', size: .8, petals: [16] },
+  { id: 'heart',     name: 'Heart',        color: '#6fe3a1', height: .735, type: 'opening', size: 1.3, petals: [12] },
+  { id: 'solar',     name: 'Solar plexus', color: '#ffd84d', height: .665, type: 'opening', size: .9, petals: [10] },
+  { id: 'sacral',    name: 'Sacral',       color: '#ff9a4d', height: .59,  type: 'opening', size: .85, petals: [6] },
+  { id: 'root',      name: 'Root',         color: '#ff5f5f', height: .525, type: 'opening', size: .85, petals: [4] },
 ];
 // What a point can look like. The colour is for a point of your own; a chakra keeps its own colour, except as a temperature.
 // Pressure and temperature can pulse. The other two move by themselves, at a speed that can be set; pace is in rounds a second.
@@ -117,31 +118,34 @@ const sparks = (n, fill) => { const a = new Float32Array(n * 3), b = new Float32
   for (let i = 0; i < n; i++) fill(i, a, b);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setAttribute('extra', new THREE.BufferAttribute(b, 3)); return g; };
 
-// ---------- Opening: petals that open out of the skin ----------
-const petalGeo = (() => {
-  const pos = [], ring = [], index = [], A = 12, B = 4;
-  for (const [count, inner] of [[8, 0], [6, 1]]) for (let n = 0; n < count; n++) {
-    const base = pos.length / 3;
-    for (let u = 0; u <= A; u++) for (let v = 0; v <= B; v++) { pos.push(u / A, v / B * 2 - 1, 0); ring.push((n + .5 * inner) / count * 6.283, inner); }
-    for (let u = 0; u < A; u++) for (let v = 0; v < B; v++) { const k = base + u * (B + 1) + v; index.push(k, k + 1, k + B + 1, k + 1, k + B + 2, k + B + 1); }
-  }
+// ---------- Opening: a flower of petals that open ----------
+// The flower has one or more rings of petals, from the outside in. The more petals in a ring, the narrower they are.
+const PLAIN = [8, 6];   // the flower of a point of your own
+const petalGeo = rings => {
+  const pos = [], ring = [], index = [], A = 12, B = 4, fine = Math.min(1, 14 / rings.reduce((a, b) => a + b));   // many petals overlap, so each is fainter
+  rings.forEach((count, r) => { const inner = rings.length > 1 ? r / (rings.length - 1) : 0, wide = Math.min(.046, .1 * Math.tan(Math.PI / count)) * (1 - .2 * inner);
+    for (let n = 0; n < count; n++) {
+      const base = pos.length / 3, turn = (n + .5 * (r % 2)) / count * 2 * Math.PI + (rings.length === 1 && count !== 2 ? Math.PI / 2 : 0);   // a petal points up; a pair lies left and right
+      for (let u = 0; u <= A; u++) for (let v = 0; v <= B; v++) { pos.push(u / A, v / B * 2 - 1, 0); ring.push(turn, inner, wide, fine); }
+      for (let u = 0; u < A; u++) for (let v = 0; v < B; v++) { const k = base + u * (B + 1) + v; index.push(k, k + 1, k + B + 1, k + 1, k + B + 2, k + B + 1); }
+    } });
   const g = new THREE.BufferGeometry(); g.setIndex(index);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('ring', new THREE.Float32BufferAttribute(ring, 2));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('ring', new THREE.Float32BufferAttribute(ring, 4));
   return g;
-})();
-const petals = uniforms => layer(petalGeo, mat(`attribute vec2 ring; varying vec2 uvp; varying float inner;
-    void main(){ float u = position.x, v = position.y; uvp = position.xy; inner = ring.y;
+};
+const petals = (rings, uniforms) => layer(petalGeo(rings), mat(`attribute vec4 ring; varying vec2 uvp; varying float inner, fine;
+    void main(){ float u = position.x, v = position.y; uvp = position.xy; inner = ring.y; fine = ring.w;
       float open = smoothstep(.0, .75, .5 - .5 * cos(spotPhase * 6.283));
       float bend = mix(.32, mix(1.15, .72, ring.y), open) * (.55 + .65 * u);
       float len = mix(.135, .095, ring.y) * mix(.62, 1., open);
-      float width = mix(.034, .024, ring.y) * mix(.5, 1., open) * pow(sin(3.1416 * pow(u * .97 + .015, .75)), .8);
+      float width = ring.z * mix(.5, 1., open) * pow(sin(3.1416 * pow(u * .97 + .015, .75)), .8);
       vec3 p = vec3(len * u * sin(bend), v * width, len * u * cos(bend) + .012 * v * v * u);
       float c = cos(ring.x), s = sin(ring.x);
       p = vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z - .008);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`,
-    `varying vec2 uvp; varying float inner; void main(){ float e = abs(uvp.y);
+    `varying vec2 uvp; varying float inner, fine; void main(){ float e = abs(uvp.y);
       float a = .11 + .48 * smoothstep(.62, .98, e) + .22 * (1. - smoothstep(.0, .12, e)); a *= mix(1., .55, uvp.x) * smoothstep(.0, .35, uvp.x);
-      gl_FragColor = vec4(mix(spotTint, vec3(1., 1., .92), .18 + .3 * inner) * a * spotLevel, 1.); }`, { ...inside, side: THREE.DoubleSide }, uniforms), 7);
+      gl_FragColor = vec4(mix(spotTint, vec3(1., 1., .92), .18 + .3 * inner) * a * fine * spotLevel, 1.); }`, { ...inside, side: THREE.DoubleSide }, uniforms), 7);
 
 // ---------- Sparks: fine lights lifting off the skin ----------
 const SPARKS = 150;
@@ -220,7 +224,7 @@ void main(){
 const orbGeo = new THREE.CircleGeometry(1, 40);   // a circle, because the distance to its middle is only right along spokes
 const orbV = `varying vec3 vQ; varying float vR; void main(){ vec2 q = position.xy * .11 * spotSize; vR = length(q); vQ = spotAt + spotX * q.x + spotY * q.y;
   vec4 e = modelViewMatrix * vec4(spotAt, 1.); e.xy += q; gl_Position = projectionMatrix * e; }`;
-function dress(within = false) {
+function dress(within = false, lotus = PLAIN) {
   const u = { spotAt: { value: new THREE.Vector3() }, spotLevel: { value: 0 }, spotSize: { value: 1 }, spotX: { value: new THREE.Vector3(1, 0, 0) }, spotY: { value: new THREE.Vector3(0, 1, 0) },
     spotTint: { value: vec(PRESSURE) }, spotPress: { value: 1 }, spotHeat: { value: 0 }, spotPulse: { value: 0 }, spotWave: { value: 0 },
     spotOut: { value: new THREE.Vector3(0, 0, 1) }, spotOpening: { value: 0 }, spotSparks: { value: 0 }, spotPhase: { value: 0 } };
@@ -228,7 +232,7 @@ function dress(within = false) {
   const patches = within ? [] : [[THREE.BackSide, 0], [THREE.FrontSide, 2]].map(([side, order]) => layer(body, mat(patchV, patchF, { ...glow, side, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }, u), order));
   // The halo is seen through the body too, so that a point on the far side or on the edge of a hand is not lost.
   const halo = disc(.15, .5, PRESSURE, 'spotLevel * (1. + (1. - spotPress) * (1. - spotPulse) * max(spotHeat, 0.) * (breath - .3))', inside, { ...u, tint: u.spotTint });
-  const flower = petals(u), cloud = sparkCloud(u, within ? inside : glow);
+  const flower = petals(lotus, u), cloud = sparkCloud(u, within ? inside : glow);
   if (within) group.add(layer(orbGeo, mat(orbV, patchF, inside, u), 5));
   rings.add(...pressRings('spotTint', 'spotLevel', '.62', u)); group.add(...patches, rings, halo, flower, cloud);
   return { u, group, rings, halo, patches, flower, cloud, out: u.spotOut.value };
@@ -274,9 +278,9 @@ const whereIs = (p, which, to) => p.inner ? to.copy(p.inner).setY(p.inner.y + BO
 let pressed = true;   // the dents need working out again
 function followSkin(p) {
   p.rings.position.copy(whereIs(p, pose, p.u.spotAt.value)); p.halo.position.copy(p.u.spotAt.value);
-  // Inside the body the petals open upwards along the spine, so the flower is the same from the front, the back and the side.
+  // Inside the body the flower faces the front, and sparks rise along the spine.
   p.rings.quaternion.setFromUnitVectors(OUT, p.inner ? p.out.set(0, 1, 0) : onSkin(p, pose, 'normal', p.out).normalize());
-  p.flower.position.copy(p.u.spotAt.value); p.flower.quaternion.copy(p.rings.quaternion);
+  p.flower.position.copy(p.u.spotAt.value); p.inner ? p.flower.quaternion.identity() : p.flower.quaternion.copy(p.rings.quaternion);
   if (p.inner) return sow(p);
   // Two directions along the skin, taken from the point's own triangle, so that frost turns with a limb.
   const { spotX, spotY } = p.u, side = skins[pose].attributes.position, [a, b] = [0, 1].map(j => T[p.triangle * 3 + j]);
@@ -332,11 +336,11 @@ function place(p, { triangle, weights, inner }) { Object.assign(p, { triangle, w
 const within = (v, { min, max }, normal) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : normal;
 const settings = (s, type = 'pressure', size = 1) => ({ type: Object.hasOwn(EFFECTS, s.type) ? s.type : type, size: within(s.size, SIZE, size), strength: within(s.strength, STRENGTH, STRENGTH.normal),
   heat: within(s.heat, HEAT, HEAT.normal), beat: s.beat ? within(s.beat, BEAT, 0) : 0, duty: within(s.duty, DUTY, DUTY.normal), speed: within(s.speed, SPEED, SPEED.normal) });
-function addPoint(spot, set, more) { const p = { ...dress(!!spot.inner), ...settings(set), chakra: null, on: true, bright: 1, push: 1, pulsing: 0, since: 0, phase: .62, gone: false, ...more }; place(p, spot); tune(p); points.push(p); return p; }
+function addPoint(spot, set, more) { const p = { ...dress(!!spot.inner, more?.chakra.petals), ...settings(set), chakra: null, on: true, bright: 1, push: 1, pulsing: 0, since: 0, phase: .62, gone: false, ...more }; place(p, spot); tune(p); points.push(p); return p; }
 const placed = () => points.filter(p => !p.gone && !p.chakra), chakras = () => points.filter(p => p.chakra);
 const kept = ({ type, size, strength, heat, beat, duty, speed }) => ({ type, size, strength, heat, beat, duty, speed });
 function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(p => ({ triangle: p.triangle, weights: p.weights, ...kept(p) }))));
-  localStorage.setItem(KEY + '-chakras', JSON.stringify(Object.fromEntries(chakras().map(p => [p.chakra.id, { on: p.on, ...kept(p) }]))));
+  localStorage.setItem(KEY + '-chakras', JSON.stringify({ lotus: true, ...Object.fromEntries(chakras().map(p => [p.chakra.id, { on: p.on, ...kept(p) }])) }));
   localStorage.removeItem(KEY + '-point'); } catch {} }
 function stepPoints(dt) {
   for (const p of [...points]) {
@@ -353,7 +357,7 @@ function stepPoints(dt) {
       p.u.spotPulse.value = p.pulsing; p.u.spotWave.value = Math.min(1, p.since * period / Math.min(.9, period)); if (p.type === 'pressure') pressed = true;
     }
     p.u.spotLevel.value = p.level * bright * (p.shine ?? 1) * U.show.value; p.group.visible = p.level > 0;
-    if (p.gone && p.level === 0) { points.splice(points.indexOf(p), 1); undress(p); p.cloud.geometry.dispose(); figure.remove(p.group); p.group.traverse(m => m.material?.dispose()); }
+    if (p.gone && p.level === 0) { points.splice(points.indexOf(p), 1); undress(p); p.cloud.geometry.dispose(); p.flower.geometry.dispose(); figure.remove(p.group); p.group.traverse(m => m.material?.dispose()); }
   }
   if (pressed) pressSkin();
   const ringed = hovered && !hovered.spots ? hovered : current;
@@ -482,7 +486,9 @@ try {
   // the version with four built-in sensations kept three of these under other names
   const old = id => { const k = before?.[{ 'third-eye': 'forehead', heart: 'heart', crown: 'crown' }[id]]; return k && { on: k.on && k.amount > 0, strength: k.amount, speed: k.speed || undefined }; };
   CHAKRAS.forEach((c, i) => {
-    const s = saved?.[c.id] ?? old(c.id) ?? {}, y = c.height * H;
+    const s = { ...saved?.[c.id] ?? old(c.id) }, y = c.height * H;
+    // The version before the lotuses began with other effects and sizes. What was never changed gets the new ones.
+    if (!saved?.lotus) { if (s.type === 'pressure') delete s.type; if (s.size === { 'third-eye': 1, heart: 1.5, solar: 1, sacral: 1, root: 1.3 }[c.id]) delete s.size; }
     const spot = c.id === 'crown' ? { triangle: top.faceIndex, weights: top.barycoord.toArray() } : { inner: at(y, c.id === 'third-eye' ? inHead(y) : onSpine(y)) };
     addPoint(spot, settings(s, c.type, c.size), { chakra: c, on: s.on !== false, phase: .62 + i * .06 });   // slightly out of step, so that the opening travels up
   });

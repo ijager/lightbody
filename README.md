@@ -19,10 +19,10 @@ The effects, for any point or chakra:
 
 - **Pressure** is a still weight with tight rings.
 - **Temperature** runs from cold, a still star of frost, to hot, a soft glow that slowly breathes. It shows its own color, also on a chakra.
-- **Opening** is a flower whose petals open and close again.
+- **Opening** is a flower whose petals open and close again. Each chakra has its own, with the traditional number of petals: root 4, sacral 6, solar plexus 10, heart 12, throat 16 and third eye 2. The crown, traditionally a thousand, has three full rings, and starts as sparks.
 - **Sparks** are fine lights that rise and fade.
 
-They differ in shape and movement as well as color. Opening and sparks have a speed. On the skin the effects lie flat and point outwards. Inside the body the flower opens upwards, the sparks rise from a small ball, and the other two face the viewer, so that a chakra looks alike from every side.
+They differ in shape and movement as well as color. Opening and sparks have a speed. On the skin the effects lie flat and point outwards. Inside the body the flower faces the front, the sparks rise from a small ball, and the other two face the viewer.
 
 Pressure and temperature can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point and sends a ring out over the skin. The duty cycle, which joins the ring once a point pulses, runs from 10 to 90% and sets how much of each beat the point is on before it ebbs away. That sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
 
