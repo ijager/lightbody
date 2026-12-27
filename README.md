@@ -4,18 +4,27 @@ Shows bodily sensations on a 3D body in the browser.
 
 ## Sensations prototype
 
-`sensations-prototype/` is a first prototype: a translucent figure of light, standing or seated cross-legged, with four sensations (forehead, spine, heart, crown) that can be switched on and off and adjusted in intensity and speed. Tapping or clicking the body adds points of your own:
+`sensations-prototype/` is a first prototype: a translucent figure of light, standing or seated cross-legged, with the seven chakras: root, sacral, solar plexus, heart, throat, third eye and crown. Each has its own color and place, and can be switched on and off in the panel. Its name, or a tap on its glow, selects it and opens the same controls that points have, except moving and removing.
+
+Tapping or clicking the body adds points of your own:
 
 - With no point selected, a tap on the body adds a point and selects it.
-- With a point selected, a tap on the body moves it. A ring of icons around it holds its controls: pressure or temperature, size, strength or how cold or warm it is, pulse, and remove.
-- Pressing an icon turns the ring into a curved slider, with the value written in the bar below the body. The check mark, or a tap elsewhere, leads back to the icons.
+- With a point selected, a tap on the body moves it. A ring of icons around it holds its controls: effect, size, strength or how cold or warm it is, pulse or speed, and remove.
+- The effect icon opens the four effects to choose from. Any other icon turns the ring into a curved slider, with the value written in the bar below the body. The check mark, or a tap elsewhere, leads back to the icons.
 - A tap on another point selects that one. A tap beside the body, or Done, deselects.
 
 The ring keeps its size when you zoom, and steps aside while the figure turns. Near the edge of the screen it opens as a fan to the free side, so that it never covers the point.
 
-Pressure is a still white weight with tight rings. Warm is a soft glow that slowly breathes, and cold is a still star of frost, so the three differ in shape and movement as well as colour.
+The effects, for any point or chakra:
 
-Any point can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point and sends a ring out over the skin. The duty cycle, which joins the ring once a point pulses, runs from 10 to 90% and sets how much of each beat the point is on before it ebbs away. That sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
+- **Pressure** is a still weight with tight rings.
+- **Temperature** runs from cold, a still star of frost, to hot, a soft glow that slowly breathes. It shows its own color, also on a chakra.
+- **Opening** is a flower whose petals open out of the skin and close again.
+- **Sparks** are fine lights that rise off the skin.
+
+They differ in shape and movement as well as color. Opening and sparks have a speed.
+
+Pressure and temperature can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point and sends a ring out over the skin. The duty cycle, which joins the ring once a point pulses, runs from 10 to 90% and sets how much of each beat the point is on before it ebbs away. That sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
 
 **Draw flow** draws a path for energy to move along:
 
@@ -43,7 +52,7 @@ Then open http://localhost:8000. An internet connection is needed: Three.js 0.18
 ### Files
 
 - `index.html`: the page and its styles
-- `app.js`: the 3D scene, the sensations and the controls
+- `app.js`: the 3D scene, the chakras, points and flows, and the controls
 - `body.js`: the body mesh in both poses (generated, do not edit by hand)
 - `source/build_body.py`: generates `body.js`
 
