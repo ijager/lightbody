@@ -353,7 +353,8 @@ function stepPoints(dt) {
     if (p.gone && p.level === 0) { points.splice(points.indexOf(p), 1); undress(p); figure.remove(p.group); p.group.traverse(m => m.material?.dispose()); }
   }
   if (pressed) pressSkin();
-  marker.visible = !!current; if (current) { marker.position.copy(current.u.spotAt.value); marker.material.uniforms.around.value = current.size * EDGE; }
+  const ringed = hovered && !hovered.spots ? hovered : current;
+  marker.visible = !!ringed; if (ringed) { marker.position.copy(ringed.u.spotAt.value); marker.material.uniforms.around.value = ringed.size * EDGE; }
   ends.forEach((m, i) => { m.visible = !!flow; if (flow) m.position.copy(flow.path[i * (KNOTS - 1)]); });
 }
 // The ring that shows which point is selected. It faces the viewer, and stays findable around a tiny point.
@@ -514,9 +515,11 @@ function paint() {
   paintPoint();
   $('of-kind').hidden = own; $('list').hidden = own || !!flow; $('of-point').hidden = $('types').hidden = !own; $('of-flow').hidden = !flow;
   view.classList.toggle('drawing', drawing); if (flow) paintColor();
+  listing &&= !drawing && placed().length + drawn().length > 0; $('placements').hidden = !listing; if (listing) paintList();
+  for (const id of ['of-kind', 'list', 'of-point', 'types', 'of-flow']) $(id).hidden ||= listing;
   document.documentElement.style.setProperty('--c', own ? PRESSURE : flow ? css(asLight(flow.color)) : k.color);
   $('pose').textContent = nextPose === 'sit' ? 'Stand' : 'Sit'; $('v-close').textContent = close ? 'Whole' : 'Closer'; $('play').textContent = playing ? 'Pause' : 'Play';
-  if (own) return;
+  if (own || listing) return;
   const name = flow ? 'Flow' : k.name; $('l-amount').textContent = `${name} intensity`; $('l-speed').textContent = `${name} speed`;
   $('amount').value = k.amount; $('speed').value = k.speed;
   $('amount').style.setProperty('--p', `${k.amount}%`); $('speed').style.setProperty('--p', `${k.speed / 3 * 100}%`);
@@ -659,7 +662,7 @@ view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointer
     else if (press.flow) { flow = press.flow; current = null; }
     else if (!press.found || flow) current = flow = null;
     else { if (current) place(current, press.found); else current = addPoint(press.found, latest); savePoints(); }
-    hovered = null; view.classList.remove('pick'); paint(); }
+    hovered = null; listing = false; view.classList.remove('pick'); paint(); }
   press = null; });
 view.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); press = null; });
 let latest = {};   // a new point starts as the same kind of point as the last one changed
@@ -667,14 +670,15 @@ function paintPoint() {
   const fine = matchMedia('(pointer: fine)').matches, tap = fine ? 'Click' : 'Tap', p = current, any = placed().length + drawn().length;
   const count = (n, one) => n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [];
   $('point').classList.toggle('sel', !!p || !!flow || drawing); $('remove').hidden = $('done').hidden = !p && !flow;
+  $('open-list').disabled = drawing || !any; $('open-list').setAttribute('aria-expanded', listing);
   $('draw').hidden = !!p || !!flow; $('draw').textContent = drawing ? 'Cancel' : 'Draw flow';
   [$('title').textContent, $('hint').textContent] = drawing ? [tooShort ? 'Draw a longer line' : 'Draw on the body', 'Drag beside it to turn']
-    : p ? ['Your point', `${tap} to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
-    : [any ? [...count(placed().length, 'point'), ...count(drawn().length, 'flow')].join(', ') : 'Nothing placed yet', any ? `${tap} to add or change` : `${tap} to place a point`];
+    : p ? ['Your point', `${tap} the body to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
+    : [any ? [...count(placed().length, 'point'), ...count(drawn().length, 'flow')].join(', ') : 'Nothing placed yet', listing ? 'Choose one' : any ? `${tap} the body to add` : `${tap} to place a point`];
   if (!p) return;
   for (const b of $('types').children) b.setAttribute('aria-pressed', b.dataset.type === p.type);
   const press = p.type === 'pressure'; $('row-strength').hidden = !press; $('row-heat').hidden = press;
-  $('heat').value = p.heat; $('o-heat').textContent = p.heat <= -55 ? 'Cold' : p.heat <= -15 ? 'Cool' : p.heat < 15 ? 'Mild' : p.heat < 75 ? 'Warm' : 'Hot';
+  $('heat').value = p.heat; $('o-heat').textContent = heatName(p.heat);
   $('heat').setAttribute('aria-valuetext', $('o-heat').textContent);
   const t = sizeSlider(p.size), { min, max } = STRENGTH;
   $('size').value = t; $('size').style.setProperty('--p', `${t}%`);
@@ -682,6 +686,52 @@ function paintPoint() {
   $('o-size').textContent = `${Math.round(p.size * 8)} cm`; $('o-strength').textContent = `${p.strength}%`;
   $('size').setAttribute('aria-valuetext', $('o-size').textContent);
 }
+// ---------- The list of everything placed ----------
+let listing = false;
+// The name of a place, from where it is on the standing body. Left and right are the figure's own.
+function placeName(spot) {
+  const p = onSkin(spot, 'stand', 'position', new THREE.Vector3()), front = onSkin(spot, 'stand', 'normal', new THREE.Vector3()).z > 0;
+  const f = p.y / H, x = Math.abs(p.x), side = name => `${p.x > 0 ? 'left' : 'right'} ${name}`;
+  if (f > .975) return 'crown';
+  if (f > .87) return !front ? 'back of head' : f > .935 ? 'forehead' : 'face';
+  if (f > .835 && x < .08) return 'neck';
+  if (f > .78 && x > .14) return side('shoulder');
+  if (f > .44 && x > (f < .6 ? .19 : .16)) return side(f < .53 ? 'hand' : f < .63 ? 'forearm' : f < .68 ? 'elbow' : 'upper arm');
+  if (f > .70) return front ? 'chest' : 'upper back';
+  if (f > .55) return front ? 'belly' : 'lower back';
+  if (f > (x > .05 ? .5 : .46)) return front ? 'lower belly' : 'seat';
+  return side(f > .31 ? 'thigh' : f > .25 ? 'knee' : f > .05 ? 'lower leg' : 'foot');
+}
+function flowName({ spots }) { const from = placeName(spots[0]), to = placeName(spots.at(-1)); return from === to ? from : `${from} to ${to}`; }
+const heatName = t => t <= -55 ? 'Cold' : t <= -15 ? 'Cool' : t < 15 ? 'Mild' : t < 75 ? 'Warm' : 'Hot';
+let rows = [];
+function paintList() {
+  rows = [...placed(), ...drawn()];
+  const top = $('placements').scrollTop;
+  $('placements').replaceChildren(...rows.map((item, i) => { const b = document.createElement('button'), icon = document.createElement('i'), name = document.createElement('b'), where = document.createElement('span');
+    b.dataset.row = i; b.setAttribute('aria-pressed', item === current || item === flow);
+    icon.className = item.spots ? 'flow' : item.type; icon.style.setProperty('--k', css(item.spots ? item.u.cE.value : item.u.spotTint.value));
+    name.textContent = item.spots ? 'Flow' : item.type === 'pressure' ? 'Pressure' : heatName(item.heat); where.textContent = item.spots ? flowName(item) : placeName(item);
+    b.append(icon, name, where); return b; }));
+  $('placements').scrollTop = top;
+}
+// Turns the body only when the chosen item is on the side facing away, or when the view is close up.
+function show(item) {
+  const out = new THREE.Vector3(), n = new THREE.Vector3();
+  if (item.spots) item.spots.forEach(s => out.add(onSkin(s, nextPose, 'normal', n).normalize())); else onSkin(item, nextPose, 'normal', out);
+  out.y = 0; angle = controls.getAzimuthalAngle();
+  const away = out.length() > 1e-3 && out.normalize().dot(n.set(Math.sin(angle), 0, Math.cos(angle))) < .35;
+  if (away) angle = Math.atan2(out.x, out.z);
+  if (close) closeTo = item;
+  if (away || close) look();
+}
+$('open-list').addEventListener('click', () => { listing = !listing; hovered = null; paint(); });
+$('placements').addEventListener('click', e => { const item = rows[e.target.closest('button')?.dataset.row]; if (!item) return;
+  current = item.spots ? null : item; flow = item.spots ? item : null; listing = false; hovered = null; show(item); paint(); });
+// Pointing at a row lights its flow, or puts the ring on its point.
+$('placements').addEventListener('pointerover', e => { if (e.pointerType === 'mouse') hovered = rows[e.target.closest('button')?.dataset.row] ?? null; });
+$('placements').addEventListener('pointerleave', () => { hovered = null; });
+
 $('done').addEventListener('click', () => { current = flow = null; paint(); });
 $('size').addEventListener('input', e => { if (!current) return; current.size = sizeAt(+e.target.value); resize(current); paint(); savePoints(); });
 $('types').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;

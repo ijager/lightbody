@@ -20,6 +20,8 @@ Pressure is a still white weight with tight rings. Warm is a soft glow that slow
 
 The bright line shows on the side of the body where it was drawn. From the other side only a soft glow shines through.
 
+The line above the controls, such as "2 points, 1 flow", opens a list of everything placed. Choosing one selects it, and turns the body if it is on the far side.
+
 Points and flows are stored as places on the skin, so they stay on the same spot in both poses.
 
 ### Run it
