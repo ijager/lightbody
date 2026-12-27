@@ -9,16 +9,17 @@ try {
 
 // ---------- What can be felt ----------
 const KEY = 'body-sensations-1';
-// The seven chakras: points with a fixed place and colour. The height is a share of the standing body's. The root is
-// on the back, at the base of the spine, so it has a stronger halo to be seen from the front too. The effects, sizes and heights they start with are first guesses, to be tuned by feel.
+// The seven chakras: points with a fixed place and colour. All but the crown lie inside the body: the third eye in the
+// middle of the head, the others along the spine. The height is a share of the standing body's. The effects, sizes and
+// heights they start with are first guesses, to be tuned by feel.
 const CHAKRAS = [
-  { id: 'crown',     name: 'Crown',        color: '#c9a8ff', from: 'above', type: 'sparks', size: 1.7 },
+  { id: 'crown',     name: 'Crown',        color: '#c9a8ff', type: 'sparks', size: 1.7 },
   { id: 'third-eye', name: 'Third eye',    color: '#8a90ff', height: .94, type: 'pressure', size: 1 },
   { id: 'throat',    name: 'Throat',       color: '#63b4ff', height: .845, type: 'opening', size: .8 },
   { id: 'heart',     name: 'Heart',        color: '#6fe3a1', height: .735, type: 'opening', size: 1.5 },
   { id: 'solar',     name: 'Solar plexus', color: '#ffd84d', height: .665, type: 'opening', size: 1 },
   { id: 'sacral',    name: 'Sacral',       color: '#ff9a4d', height: .59,  type: 'opening', size: 1 },
-  { id: 'root',      name: 'Root',         color: '#ff5f5f', height: .525, from: 'behind', type: 'pressure', size: 1.3, halo: 2.4 },
+  { id: 'root',      name: 'Root',         color: '#ff5f5f', height: .525, type: 'pressure', size: 1.3 },
 ];
 // What a point can look like. The colour is for a point of your own; a chakra keeps its own colour, except as a temperature.
 // Pressure and temperature can pulse. The other two move by themselves, at a speed that can be set; pace is in rounds a second.
@@ -77,7 +78,7 @@ const U = { show: { value: 1 }, scale: { value: 1 }, sharp: { value: 1 }, breath
 const COMMON = `
 uniform float scale, show, breath;
 // each point has its own values for these
-uniform vec3 spotAt, spotX, spotY, spotOut, spotTint; uniform float spotLevel, spotSize, spotPress, spotHeat, spotPulse, spotWave, spotOpening, spotSparks, spotPhase, spotHalo;
+uniform vec3 spotAt, spotX, spotY, spotOut, spotTint; uniform float spotLevel, spotSize, spotPress, spotHeat, spotPulse, spotWave, spotOpening, spotSparks, spotPhase;
 `;
 const PRESS = `
 attribute vec3 dent;   // how far the points press the skin in
@@ -144,17 +145,24 @@ const petals = uniforms => layer(petalGeo, mat(`attribute vec2 ring; varying vec
 
 // ---------- Sparks: fine lights lifting off the skin ----------
 const SPARKS = 150;
-const sparkCloud = uniforms => layer(sparks(SPARKS, (i, a, b) => { b[i * 3] = random(); b[i * 3 + 1] = random(); b[i * 3 + 2] = random(); }).setAttribute('normal', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3)),
+const sparkCloud = (uniforms, options) => layer(sparks(SPARKS, (i, a, b) => { b[i * 3] = random(); b[i * 3 + 1] = random(); b[i * 3 + 2] = random(); }).setAttribute('normal', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3)),
   mat(`attribute vec3 extra; varying float a;
     void main(){ float s = fract(extra.x + spotPhase * (.6 + .6 * extra.y));
       vec3 p = position + normalize(normal + spotOut * 1.2) * s * s * (.03 + .08 * extra.z) * spotSize;
       a = smoothstep(0., .12, s) * (1. - s) * (.55 + .45 * sin(40. * s + extra.y * 6.283));
       vec4 e = modelViewMatrix * vec4(p, 1.); gl_PointSize = scale * (.005 + .007 * extra.z) * sqrt(spotSize) / -e.z; gl_Position = projectionMatrix * e; }`,
-    `${DOT} varying float a; void main(){ gl_FragColor = vec4(mix(spotTint, vec3(1.), .45) * dot_() * a * spotLevel * 1.5, 1.); }`, glow, uniforms), 6, THREE.Points);
-// Starts the sparks at random places on the skin around a point.
+    `${DOT} varying float a; void main(){ gl_FragColor = vec4(mix(spotTint, vec3(1.), .45) * dot_() * a * spotLevel * 1.5, 1.); }`, options, uniforms), 6, THREE.Points);
+// Starts the sparks at random places on the skin around a point, or in a small ball around one inside the body.
 const scatter = (seed => Array.from({ length: SPARKS * 3 }, () => (seed = seed * 16807 % 2147483647) / 2147483647))(11);
 function sow(p) {
   if (p.type !== 'sparks') return;
+  if (p.inner) {
+    const { position, normal } = p.cloud.geometry.attributes, v = new THREE.Vector3();
+    for (let i = 0; i < SPARKS; i++) { const [a, b, c] = scatter.slice(i * 3), up = b * 2 - 1, flat = Math.sqrt(1 - up * up);
+      v.set(flat * Math.cos(a * 6.283), up, flat * Math.sin(a * 6.283)); normal.setXYZ(i, v.x, v.y, v.z);
+      v.multiplyScalar(.035 * p.size * Math.cbrt(c)).add(p.u.spotAt.value); position.setXYZ(i, v.x, v.y, v.z); }
+    position.needsUpdate = normal.needsUpdate = true; return;
+  }
   const g = p.cloud.geometry, index = p.patch.index.array, all = p.reached.findIndex(d => d > .042 * p.size), n = all < 0 ? p.reached.length : Math.max(1, all), v = new THREE.Vector3();
   for (const name of ['position', 'normal']) { const from = skins[pose].attributes[name], to = g.attributes[name];
     for (let i = 0; i < SPARKS; i++) { const t = Math.floor(scatter[i * 3] * n) * 3, a = Math.sqrt(scatter[i * 3 + 1]), b = scatter[i * 3 + 2], w = [1 - a, a * (1 - b), a * b];
@@ -208,15 +216,20 @@ void main(){
   a += spotPulse * .75 * exp(-ring * ring) * pow(1. - spotWave, 1.5) * smoothstep(0., .08, spotWave);
   // only on skin close to the point
   gl_FragColor = vec4(spotTint * spotLevel * (1. - smoothstep(.06, .11, vR / spotSize)) * a, 1.); }`;
-function dress() {
+// Inside the body there is no skin to draw on, so there the same glow faces the viewer, and looks alike from every side.
+const orbGeo = new THREE.CircleGeometry(1, 40);   // a circle, because the distance to its middle is only right along spokes
+const orbV = `varying vec3 vQ; varying float vR; void main(){ vec2 q = position.xy * .11 * spotSize; vR = length(q); vQ = spotAt + spotX * q.x + spotY * q.y;
+  vec4 e = modelViewMatrix * vec4(spotAt, 1.); e.xy += q; gl_Position = projectionMatrix * e; }`;
+function dress(within = false) {
   const u = { spotAt: { value: new THREE.Vector3() }, spotLevel: { value: 0 }, spotSize: { value: 1 }, spotX: { value: new THREE.Vector3(1, 0, 0) }, spotY: { value: new THREE.Vector3(0, 1, 0) },
     spotTint: { value: vec(PRESSURE) }, spotPress: { value: 1 }, spotHeat: { value: 0 }, spotPulse: { value: 0 }, spotWave: { value: 0 },
-    spotOut: { value: new THREE.Vector3(0, 0, 1) }, spotOpening: { value: 0 }, spotSparks: { value: 0 }, spotPhase: { value: 0 }, spotHalo: { value: 1 } };
+    spotOut: { value: new THREE.Vector3(0, 0, 1) }, spotOpening: { value: 0 }, spotSparks: { value: 0 }, spotPhase: { value: 0 } };
   const group = new THREE.Group(), rings = new THREE.Group(); group.visible = false; figure.add(group);
-  const patches = [[THREE.BackSide, 0], [THREE.FrontSide, 2]].map(([side, order]) => layer(body, mat(patchV, patchF, { ...glow, side, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }, u), order));
+  const patches = within ? [] : [[THREE.BackSide, 0], [THREE.FrontSide, 2]].map(([side, order]) => layer(body, mat(patchV, patchF, { ...glow, side, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }, u), order));
   // The halo is seen through the body too, so that a point on the far side or on the edge of a hand is not lost.
-  const halo = disc(.15, .5, PRESSURE, 'spotLevel * spotHalo * (1. + (1. - spotPress) * (1. - spotPulse) * max(spotHeat, 0.) * (breath - .3))', inside, { ...u, tint: u.spotTint });
-  const flower = petals(u), cloud = sparkCloud(u);
+  const halo = disc(.15, .5, PRESSURE, 'spotLevel * (1. + (1. - spotPress) * (1. - spotPulse) * max(spotHeat, 0.) * (breath - .3))', inside, { ...u, tint: u.spotTint });
+  const flower = petals(u), cloud = sparkCloud(u, within ? inside : glow);
+  if (within) group.add(layer(orbGeo, mat(orbV, patchF, inside, u), 5));
   rings.add(...pressRings('spotTint', 'spotLevel', '.62', u)); group.add(...patches, rings, halo, flower, cloud);
   return { u, group, rings, halo, patches, flower, cloud, out: u.spotOut.value };
 }
@@ -256,11 +269,15 @@ function undress(p) { if (!p.patch) return; for (const name of ['position', 'nor
 const corner = new THREE.Vector3(), OUT = new THREE.Vector3(0, 0, 1);
 const onSkin = (p, which, name, to) => { to.set(0, 0, 0);
   for (let j = 0; j < 3; j++) to.addScaledVector(corner.fromBufferAttribute(skins[which].attributes[name], T[p.triangle * 3 + j]), p.weights[j]); return to; };
+// Where a point is in a pose. The torso and head keep their shape in both poses, so what is inside only moves up or down.
+const whereIs = (p, which, to) => p.inner ? to.copy(p.inner).setY(p.inner.y + BODY.poses[which].lift) : onSkin(p, which, 'position', to);
 let pressed = true;   // the dents need working out again
 function followSkin(p) {
-  p.rings.position.copy(onSkin(p, pose, 'position', p.u.spotAt.value)); p.halo.position.copy(p.u.spotAt.value);
-  p.rings.quaternion.setFromUnitVectors(OUT, onSkin(p, pose, 'normal', p.out).normalize());
+  p.rings.position.copy(whereIs(p, pose, p.u.spotAt.value)); p.halo.position.copy(p.u.spotAt.value);
+  // Inside the body the petals open upwards along the spine, so the flower is the same from the front, the back and the side.
+  p.rings.quaternion.setFromUnitVectors(OUT, p.inner ? p.out.set(0, 1, 0) : onSkin(p, pose, 'normal', p.out).normalize());
   p.flower.position.copy(p.u.spotAt.value); p.flower.quaternion.copy(p.rings.quaternion);
+  if (p.inner) return sow(p);
   // Two directions along the skin, taken from the point's own triangle, so that frost turns with a limb.
   const { spotX, spotY } = p.u, side = skins[pose].attributes.position, [a, b] = [0, 1].map(j => T[p.triangle * 3 + j]);
   spotX.value.fromBufferAttribute(side, b).sub(corner.fromBufferAttribute(side, a)); spotX.value.addScaledVector(p.out, -spotX.value.dot(p.out)).normalize();
@@ -271,6 +288,7 @@ function followSkin(p) {
 const SWELL = .3;   // how much a beat widens a point
 function resize(p) {
   swell(p, 1);
+  if (p.inner) return sow(p);
   const n = p.reached.findIndex(d => d > .11 * p.size * (1 + SWELL)); p.patch.setDrawRange(0, (n < 0 ? p.reached.length : n) * 3);
   sow(p); p.hollow = null; pressed = true;
 }
@@ -293,8 +311,8 @@ function tune(p) {
   const { type, u } = p, t = p.heat / 100, is = name => type === name ? 1 : 0;
   u.spotTint.value.copy(is('temperature') ? heatTint(t) : vec(p.chakra?.color ?? EFFECTS[type].color)); u.spotHeat.value = is('temperature') * t;
   u.spotPress.value = is('pressure'); u.spotOpening.value = is('opening'); u.spotSparks.value = is('sparks');
-  p.rings.visible = !!is('pressure'); p.flower.visible = !!is('opening'); p.cloud.visible = !!is('sparks');
-  u.spotHalo.value = p.chakra?.halo ?? 1; sow(p); pressed = true;
+  p.rings.visible = !!is('pressure') && !p.inner; p.flower.visible = !!is('opening'); p.cloud.visible = !!is('sparks');
+  sow(p); pressed = true;
 }
 // Where a point presses the skin in, and how deep. Kept until it moves or changes size, because a pulsing point needs it in every frame.
 function hollow(p) {
@@ -305,16 +323,16 @@ function hollow(p) {
 }
 function pressSkin() {
   const d = dent.array; d.fill(0);
-  for (const p of points) { if (p.type !== 'pressure') continue; const { where, depth } = p.hollow ??= hollow(p), by = p.level * p.bright * p.push;
+  for (const p of points) { if (p.type !== 'pressure' || p.inner) continue; const { where, depth } = p.hollow ??= hollow(p), by = p.level * p.bright * p.push;
     where.forEach((i, n) => { const a = depth[n] * by; d[i] -= p.out.x * a; d[i + 1] -= p.out.y * a; d[i + 2] -= p.out.z * a; }); }
   dent.needsUpdate = true; pressed = false;
 }
-function place(p, { triangle, weights }) { Object.assign(p, { triangle, weights, level: 0 }); measureNear(p); followSkin(p); resize(p); }
+function place(p, { triangle, weights, inner }) { Object.assign(p, { triangle, weights, inner, level: 0 }); if (!inner) measureNear(p); followSkin(p); resize(p); }
 // The settings of a point, with anything missing or out of range set to normal.
 const within = (v, { min, max }, normal) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : normal;
 const settings = (s, type = 'pressure', size = 1) => ({ type: Object.hasOwn(EFFECTS, s.type) ? s.type : type, size: within(s.size, SIZE, size), strength: within(s.strength, STRENGTH, STRENGTH.normal),
   heat: within(s.heat, HEAT, HEAT.normal), beat: s.beat ? within(s.beat, BEAT, 0) : 0, duty: within(s.duty, DUTY, DUTY.normal), speed: within(s.speed, SPEED, SPEED.normal) });
-function addPoint(spot, set, more) { const p = { ...dress(), ...settings(set), chakra: null, on: true, bright: 1, push: 1, pulsing: 0, since: 0, phase: .62, gone: false, ...more }; place(p, spot); tune(p); points.push(p); return p; }
+function addPoint(spot, set, more) { const p = { ...dress(!!spot.inner), ...settings(set), chakra: null, on: true, bright: 1, push: 1, pulsing: 0, since: 0, phase: .62, gone: false, ...more }; place(p, spot); tune(p); points.push(p); return p; }
 const placed = () => points.filter(p => !p.gone && !p.chakra), chakras = () => points.filter(p => p.chakra);
 const kept = ({ type, size, strength, heat, beat, duty, speed }) => ({ type, size, strength, heat, beat, duty, speed });
 function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(p => ({ triangle: p.triangle, weights: p.weights, ...kept(p) }))));
@@ -454,18 +472,19 @@ try {
   for (const f of JSON.parse(localStorage.getItem(KEY + '-flows')) ?? []) if (Array.isArray(f?.spots) && f.spots.length > 1 && f.spots.every(isSpot))
     addFlow(f.spots.map(([triangle, ...weights]) => ({ triangle, weights })), { amount: within(f.amount, 100, FLOW.amount), speed: within(f.speed, 3, FLOW.speed), color: isColor(f.color) ? f.color : FLOW.color });
 } catch {}
-// The chakras are found on the skin of the standing body: from the front, from behind at the base of the spine, or from above.
+// The chakras are placed by measuring the standing body.
 {
-  const target = new THREE.Mesh(skins.stand, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), find = new THREE.Raycaster(), away = new THREE.Vector3();
+  const surface = (y, side) => { let z = -9; for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i + 1] - y) < .012 && Math.abs(P[i]) < .02) z = Math.max(z, side * P[i + 2]); return side * z; };
+  const onSpine = y => surface(y, -1) + .034, inHead = y => (surface(y, 1) + surface(y, -1)) / 2;
+  const [top] = new THREE.Raycaster(new THREE.Vector3(.0005, H + 1, .03), new THREE.Vector3(0, -1, 0)).intersectObject(new THREE.Mesh(skins.stand), false);
   let saved = null, before = null;
   try { saved = JSON.parse(localStorage.getItem(KEY + '-chakras')); before = JSON.parse(localStorage.getItem(KEY)); } catch {}
   // the version with four built-in sensations kept three of these under other names
   const old = id => { const k = before?.[{ 'third-eye': 'forehead', heart: 'heart', crown: 'crown' }[id]]; return k && { on: k.on && k.amount > 0, strength: k.amount, speed: k.speed || undefined }; };
   CHAKRAS.forEach((c, i) => {
-    if (c.from === 'above') find.set(away.set(.0005, H + 1, .03), new THREE.Vector3(0, -1, 0));
-    else { const side = c.from === 'behind' ? -1 : 1; find.set(away.set(.0005, c.height * H, side * 2), new THREE.Vector3(0, 0, -side)); }
-    const [hit] = find.intersectObject(target, false), s = saved?.[c.id] ?? old(c.id) ?? {};
-    addPoint({ triangle: hit.faceIndex, weights: hit.barycoord.toArray() }, settings(s, c.type, c.size), { chakra: c, on: s.on !== false, phase: .62 + i * .06 });   // slightly out of step, so that the opening travels up
+    const s = saved?.[c.id] ?? old(c.id) ?? {}, y = c.height * H;
+    const spot = c.id === 'crown' ? { triangle: top.faceIndex, weights: top.barycoord.toArray() } : { inner: at(y, c.id === 'third-eye' ? inHead(y) : onSpine(y)) };
+    addPoint(spot, settings(s, c.type, c.size), { chakra: c, on: s.on !== false, phase: .62 + i * .06 });   // slightly out of step, so that the opening travels up
   });
 }
 let close = false, closeTo = null, angle = .42, move = null;
@@ -473,7 +492,7 @@ const wholeDistance = () => { const t = Math.tan(camera.fov * Math.PI / 360); re
 const around = path => { const ball = new THREE.Sphere().setFromPoints(path); return [ball.center, Math.max(.9, ball.radius * 4.6)]; };
 function look(jump) {
   const own = close && closeTo;   // a point, a chakra or a flow
-  const [place, base] = own ? closeTo.spots ? around(pathIn(closeTo.spots, nextPose)) : [onSkin(closeTo, nextPose, 'position', new THREE.Vector3()), .9] : close ? upperBody : [at(nextPose === 'sit' ? TOP.sit * .56 : H * .545, 0), 0];
+  const [place, base] = own ? closeTo.spots ? around(pathIn(closeTo.spots, nextPose)) : [whereIs(closeTo, nextPose, new THREE.Vector3()), .9] : close ? upperBody : [at(nextPose === 'sit' ? TOP.sit * .56 : H * .545, 0), 0];
   const centre = place.clone(); if (close && !own) centre.y += BODY.poses[nextPose].lift;
   const distance = close ? base * Math.max(1, .75 / camera.aspect) : wholeDistance(), up = .06;
   const to = new THREE.Vector3(Math.sin(angle) * Math.cos(up), Math.sin(up), Math.cos(angle) * Math.cos(up)).multiplyScalar(distance);
@@ -556,18 +575,19 @@ function skinUnder(x, y, slack) {
   }
   return null;
 }
-// The point or chakra under a finger. The selected one is left out: tapping close to it nudges it.
+// The point or chakra under a finger. A chakra inside the body can be picked from every side, but a point on the skin goes
+// first, and while such a point is selected the tap is left to move it. The selected one is left out: tapping close to it nudges it.
 const seen = new THREE.Vector3(), eye = new THREE.Vector3();
 function pointUnder(x, y, slack) {
   const box = $('view').getBoundingClientRect(), perMetre = box.height / 2 / Math.tan(camera.fov * Math.PI / 360);
-  let best = null, least = 1;
-  for (const p of points) { if (p === current || p.gone || !p.on) continue;
+  let best = null, least = 2;
+  for (const p of points) { if (p === current || p.gone || !p.on || p.inner && current && !current.chakra) continue;
     figure.localToWorld(seen.copy(p.u.spotAt.value)); const away = seen.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
     const way = seen.clone().sub(eye).normalize();
     seen.project(camera); const d = Math.hypot((seen.x + 1) / 2 * box.width + box.left - x, (1 - seen.y) / 2 * box.height + box.top - y) / Math.max(slack, .022 * p.size * perMetre / away);
-    if (d >= least) continue;
-    ray.set(eye, way); const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .03) continue;   // behind other skin
-    least = d; best = p; }
+    if (d >= 1 || d + (p.inner ? 1 : 0) >= least) continue;
+    ray.set(eye, way); if (!p.inner) { const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .03) continue; }   // behind other skin
+    least = d + (p.inner ? 1 : 0); best = p; }
   return best;
 }
 // The drawn flow under a finger. All of its glow counts, because that is what looks like the flow. Through the body, where
@@ -733,7 +753,7 @@ function paintList() {
 // Turns the body only when the chosen item is on the side facing away, or when the view is close up.
 function show(item) {
   const out = new THREE.Vector3(), n = new THREE.Vector3();
-  if (item.spots) item.spots.forEach(s => out.add(onSkin(s, nextPose, 'normal', n).normalize())); else onSkin(item, nextPose, 'normal', out);
+  if (item.spots) item.spots.forEach(s => out.add(onSkin(s, nextPose, 'normal', n).normalize())); else if (!item.inner) onSkin(item, nextPose, 'normal', out);
   out.y = 0; angle = controls.getAzimuthalAngle();
   const away = out.length() > (item.spots ? 1e-3 : .3) && out.normalize().dot(n.set(Math.sin(angle), 0, Math.cos(angle))) < .35;
   if (away) angle = Math.atan2(out.x, out.z);
