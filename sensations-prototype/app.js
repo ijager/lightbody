@@ -36,6 +36,10 @@ let current = null;   // the selected point; while there is none, the panel show
 const SIZE = { min: .4, max: 3 }, STRENGTH = { min: 10, max: 100, normal: 70 };
 const sizeAt = t => SIZE.min * (SIZE.max / SIZE.min) ** (t / 100), sizeSlider = size => Math.log(size / SIZE.min) / Math.log(SIZE.max / SIZE.min) * 100;
 const HEAT = { min: -100, max: 100, normal: 60 };   // from cold, through mild at 0, to hot
+// Beats a minute of a point that pulses, or 0 for one that is still. The fastest stays below three flashes a second,
+// the limit for people whom flashing light can harm.
+const BEAT = { still: 28, min: 32, max: 160 };
+const DUTY = { min: 10, max: 90, normal: 30 };   // the percentage of each beat that the point is on
 const brightness = strength => .2 + .008 * strength;   // the weakest point is still easy to find
 let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -92,7 +96,7 @@ const U = { lift: { value: 0 }, show: { value: 1 }, level: { value: new THREE.Ve
 const COMMON = `
 uniform vec4 level, phase; uniform vec3 cF, cS, cH, cC, pF, pH, pC; uniform float scale, lift, show; uniform float breath;
 // each placed point has its own values for these
-uniform vec3 spotAt, spotX, spotY, spotTint; uniform float spotLevel, spotSize, spotPress, spotHeat;
+uniform vec3 spotAt, spotX, spotY, spotTint; uniform float spotLevel, spotSize, spotPress, spotHeat, spotPulse, spotWave;
 // a wave with a clear front that climbs from 0 to 1 and leaves a fading trail below it
 float rise(float s){ float k = fract(phase.y - s * .9); return exp(-k * 3.4) * smoothstep(0., .05, k) * 1.2; }
 // the same wave, with a soft front, for light that reaches the skin
@@ -254,21 +258,24 @@ void main(){
   // pressure: the forehead's still weight and tight rings, but smaller
   float weight = 1.35 * exp(-d * d / .00022) + .6 * rings * exp(-d * d / .0010);
   // warm: a wide soft glow without edges, that slowly breathes
-  float wide = .00062 * (1. + .75 * breath), glow = (.75 + .4 * breath) * exp(-d * d / wide);
+  float slow = mix(breath, .4, spotPulse), wide = .00062 * (1. + .75 * slow), glow = (.75 + .4 * slow) * exp(-d * d / wide);
   // cold: a still star of frost with crisp lines, on a thin film that ends sharply
   float reach = .040, film = .20 * (1. - smoothstep(reach * .9, reach, d)) + .35 * exp(-d * d / .00012);
   float ice = film + 1.1 * frost(vec2(dot(q, spotX), dot(q, spotY)), reach);
   float mild = .45 * exp(-d * d / .0005), k = abs(spotHeat);
   a = mix(mix(mild, spotHeat < 0. ? ice : glow, smoothstep(0., .35, k)) * (.55 + .45 * k), weight, spotPress);
+  // pulsing: every beat sends one ring out over the skin
+  float ring = (d - .012 - .058 * spotWave) / mix(.0075, .004, spotPress);
+  a += spotPulse * .75 * exp(-ring * ring) * pow(1. - spotWave, 1.5) * smoothstep(0., .08, spotWave);
   // only on skin close to the point
   gl_FragColor = vec4(spotTint * spotLevel * (1. - smoothstep(.06, .11, vR / spotSize)) * a, 1.); }`;
 function dress() {
   const u = { spotAt: { value: new THREE.Vector3() }, spotLevel: { value: 0 }, spotSize: { value: 1 }, spotX: { value: new THREE.Vector3(1, 0, 0) }, spotY: { value: new THREE.Vector3(0, 1, 0) },
-    spotTint: { value: vec(PRESSURE) }, spotPress: { value: 1 }, spotHeat: { value: 0 } };
+    spotTint: { value: vec(PRESSURE) }, spotPress: { value: 1 }, spotHeat: { value: 0 }, spotPulse: { value: 0 }, spotWave: { value: 0 } };
   const group = new THREE.Group(), rings = new THREE.Group(); group.visible = false; figure.add(group);
   const patches = [[THREE.BackSide, 0], [THREE.FrontSide, 2]].map(([side, order]) => layer(body, mat(patchV, patchF, { ...glow, side, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }, u), order));
   // The halo is seen through the body too, so that a point on the far side or on the edge of a hand is not lost.
-  const halo = disc(.15, .5, PRESSURE, 'spotLevel * (1. + (1. - spotPress) * max(spotHeat, 0.) * (breath - .3))', inside, { ...u, tint: u.spotTint });
+  const halo = disc(.15, .5, PRESSURE, 'spotLevel * (1. + (1. - spotPress) * (1. - spotPulse) * max(spotHeat, 0.) * (breath - .3))', inside, { ...u, tint: u.spotTint });
   rings.add(...pressRings('spotTint', 'spotLevel * spotPress', '.62', u)); group.add(...patches, rings, halo);
   return { u, group, rings, halo, patches, out: new THREE.Vector3() };
 }
@@ -317,13 +324,23 @@ function followSkin(p) {
   spotX.value.fromBufferAttribute(side, b).sub(corner.fromBufferAttribute(side, a)); spotX.value.addScaledVector(p.out, -spotX.value.dot(p.out)).normalize();
   spotY.value.crossVectors(p.out, spotX.value);
   const { position, normal } = skins[pose].attributes; p.patch.setAttribute('position', position); p.patch.setAttribute('normal', normal); p.patch.setAttribute('dent', dent);
-  pressed = true;
+  p.hollow = null; pressed = true;
 }
+const SWELL = .3;   // how much a beat widens a point
 function resize(p) {
-  p.u.spotSize.value = p.size; p.halo.scale.setScalar(p.size);
-  p.rings.scale.set(p.size, p.size, Math.sqrt(p.size)).multiplyScalar(.6);   // large rings stay close to the skin
-  const n = p.reached.findIndex(d => d > .11 * p.size); p.patch.setDrawRange(0, (n < 0 ? p.reached.length : n) * 3);
-  pressed = true;
+  swell(p, 1);
+  const n = p.reached.findIndex(d => d > .11 * p.size * (1 + SWELL)); p.patch.setDrawRange(0, (n < 0 ? p.reached.length : n) * 3);
+  p.hollow = null; pressed = true;
+}
+function swell(p, by) {
+  const size = p.size * by; p.u.spotSize.value = size; p.halo.scale.setScalar(size);
+  p.rings.scale.set(size, size, Math.sqrt(size)).multiplyScalar(.6);   // large rings stay close to the skin
+}
+// The strength of a beat, from the time since it began. It hits fast, stays for the duty cycle's share of the beat and then
+// ebbs away, unlike the even swell of a breath. Counted at half strength, it is on for exactly that share.
+function hit(t, period, duty) {
+  const on = period * duty / 100, short = Math.min(on, period - on), rise = Math.min(.1, short * .5), fall = Math.min(.35, short * .8), end = rise / 2 + on, { smoothstep } = THREE.MathUtils;
+  return smoothstep(t, 0, rise) * (1 - smoothstep(t, end - fall / 2, end + fall / 2));
 }
 // Colour and shape of a point, from its type and temperature.
 function tune(p) {
@@ -332,24 +349,37 @@ function tune(p) {
   p.u.spotTint.value.copy(press ? vec(PRESSURE) : vec(from).lerp(vec(to), k)); p.u.spotPress.value = press ? 1 : 0; p.u.spotHeat.value = press ? 0 : t;
   pressed = true;
 }
+// Where a point presses the skin in, and how deep. Kept until it moves or changes size, because a pulsing point needs it in every frame.
+function hollow(p) {
+  const q = skins[pose].attributes.position.array, at = p.u.spotAt.value, where = [], depth = [];
+  for (const v of p.skin) { const i = v * 3, t = Math.hypot(q[i] - at.x, q[i + 1] - at.y, q[i + 2] - at.z) / (.022 * p.size); if (t > 3) continue;
+    where.push(i); depth.push(.006 * Math.sqrt(p.size) * Math.exp(-t * t) * (1 - THREE.MathUtils.smoothstep(p.near[v] / p.size, .06, .11))); }
+  return { where, depth };
+}
 function pressSkin() {
-  const q = skins[pose].attributes.position.array, d = dent.array; d.fill(0);
-  for (const p of points) { if (p.type !== 'pressure') continue; const at = p.u.spotAt.value, depth = .006 * Math.sqrt(p.size) * p.level * p.bright;
-    for (const v of p.skin) { const i = v * 3, t = Math.hypot(q[i] - at.x, q[i + 1] - at.y, q[i + 2] - at.z) / (.022 * p.size); if (t > 3) continue;
-      const a = depth * Math.exp(-t * t) * (1 - THREE.MathUtils.smoothstep(p.near[v] / p.size, .06, .11)); d[i] -= p.out.x * a; d[i + 1] -= p.out.y * a; d[i + 2] -= p.out.z * a; } }
+  const d = dent.array; d.fill(0);
+  for (const p of points) { if (p.type !== 'pressure') continue; const { where, depth } = p.hollow ??= hollow(p), by = p.level * p.bright * p.push;
+    where.forEach((i, n) => { const a = depth[n] * by; d[i] -= p.out.x * a; d[i + 1] -= p.out.y * a; d[i + 2] -= p.out.z * a; }); }
   dent.needsUpdate = true; pressed = false;
 }
 function place(p, { triangle, weights }) { Object.assign(p, { triangle, weights, level: 0 }); measureNear(p); followSkin(p); resize(p); }
-function addPoint(spot, { type = 'pressure', size = 1, strength = STRENGTH.normal, heat = HEAT.normal } = {}) { const p = { ...dress(), type, size, strength, heat, bright: 1, gone: false }; place(p, spot); tune(p); points.push(p); return p; }
+function addPoint(spot, { type = 'pressure', size = 1, strength = STRENGTH.normal, heat = HEAT.normal, beat = 0, duty = DUTY.normal } = {}) { const p = { ...dress(), type, size, strength, heat, beat, duty, bright: 1, push: 1, pulsing: 0, since: 0, gone: false }; place(p, spot); tune(p); points.push(p); return p; }
 const placed = () => points.filter(p => !p.gone);
-function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(({ triangle, weights, type, size, strength, heat }) => ({ triangle, weights, type, size, strength, heat }))));
+function savePoints() { try { localStorage.setItem(KEY + '-points', JSON.stringify(placed().map(({ triangle, weights, type, size, strength, heat, beat, duty }) => ({ triangle, weights, type, size, strength, heat, beat, duty }))));
   localStorage.removeItem(KEY + '-point'); } catch {} }
 function stepPoints(dt) {
   for (const p of [...points]) {
     const goal = p.gone ? 0 : 1, bright = p.type === 'pressure' ? brightness(p.strength) / brightness(STRENGTH.normal) : 1;   // a temperature is its own strength
     if (p.level !== goal || p.bright !== bright) pressed = true;
     p.bright = bright; p.level += (goal - p.level) * (1 - Math.exp(-dt * 9)); if (Math.abs(goal - p.level) < .002) p.level = goal;
-    p.u.spotLevel.value = p.level * bright * U.show.value; p.group.visible = p.level > 0;
+    if (p.beat || p.pulsing) {
+      const period = 60 / (p.beat || p.lastBeat); p.lastBeat = 60 / period; if (playing) p.since = (p.since + dt / period) % 1;   // counted in beats, so that a new speed does not make it jump
+      p.pulsing += ((p.beat ? 1 : 0) - p.pulsing) * (1 - Math.exp(-dt * 9)); if (Math.abs((p.beat ? 1 : 0) - p.pulsing) < .002) p.pulsing = p.beat ? 1 : 0;
+      const now = hit(p.since * period, period, p.duty), mix = (still, beating) => still + (beating - still) * p.pulsing;
+      p.shine = mix(1, .45 + .95 * now); p.push = mix(1, .3 + 1.7 * now); swell(p, mix(1, 1 - SWELL * .3 + SWELL * 1.3 * now));
+      p.u.spotPulse.value = p.pulsing; p.u.spotWave.value = Math.min(1, p.since * period / Math.min(.9, period)); if (p.type === 'pressure') pressed = true;
+    }
+    p.u.spotLevel.value = p.level * bright * (p.shine ?? 1) * U.show.value; p.group.visible = p.level > 0;
     if (p.gone && p.level === 0) { points.splice(points.indexOf(p), 1); undress(p); figure.remove(p.group); p.group.traverse(m => m.material?.dispose()); }
   }
   if (pressed) pressSkin();
@@ -462,7 +492,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(KEY + '-points')) ?? [JSON.parse(localStorage.getItem(KEY + '-point'))];
   const within = (v, { min, max }, normal) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : normal;
   for (const s of saved) if (s && Number.isInteger(s.triangle) && s.triangle >= 0 && s.triangle < T.length / 3 && s.weights?.length === 3 && s.weights.every(Number.isFinite))
-    addPoint(s, { type: s.type === 'temperature' ? s.type : 'pressure', size: within(s.size, SIZE, 1), strength: within(s.strength, STRENGTH, STRENGTH.normal), heat: within(s.heat, HEAT, HEAT.normal) });
+    addPoint(s, { type: s.type === 'temperature' ? s.type : 'pressure', size: within(s.size, SIZE, 1), strength: within(s.strength, STRENGTH, STRENGTH.normal), heat: within(s.heat, HEAT, HEAT.normal), beat: s.beat ? within(s.beat, BEAT, 0) : 0, duty: within(s.duty, DUTY, DUTY.normal) });
 } catch {}
 try {
   const isSpot = s => Array.isArray(s) && s.length === 4 && Number.isInteger(s[0]) && s[0] >= 0 && s[0] < T.length / 3 && s.every(Number.isFinite);
@@ -703,6 +733,9 @@ function paintPoint() {
   const press = p.type === 'pressure'; $('row-strength').hidden = !press; $('row-heat').hidden = press;
   $('heat').value = p.heat; $('o-heat').textContent = heatName(p.heat);
   $('heat').setAttribute('aria-valuetext', $('o-heat').textContent);
+  const pace = p.beat || BEAT.still; $('beat').value = pace; $('beat').style.setProperty('--p', `${(pace - BEAT.still) / (BEAT.max - BEAT.still) * 100}%`);
+  $('o-beat').textContent = p.beat || 'Still'; $('beat').setAttribute('aria-valuetext', p.beat ? `${p.beat} a minute` : 'Still');
+  $('duty').disabled = !p.beat; $('duty').value = p.duty; $('duty').style.setProperty('--p', `${(p.duty - DUTY.min) / (DUTY.max - DUTY.min) * 100}%`); $('o-duty').textContent = `${p.duty}%`;
   const t = sizeSlider(p.size), { min, max } = STRENGTH;
   $('size').value = t; $('size').style.setProperty('--p', `${t}%`);
   $('strength').value = p.strength; $('strength').style.setProperty('--p', `${(p.strength - min) / (max - min) * 100}%`);
@@ -734,7 +767,7 @@ function paintList() {
   $('placements').replaceChildren(...rows.map((item, i) => { const b = document.createElement('button'), icon = document.createElement('i'), name = document.createElement('b'), where = document.createElement('span');
     b.dataset.row = i; b.setAttribute('aria-pressed', item === current || item === flow);
     icon.className = item.spots ? 'flow' : item.type; icon.style.setProperty('--k', css(item.spots ? item.u.cE.value : item.u.spotTint.value));
-    name.textContent = item.spots ? 'Flow' : item.type === 'pressure' ? 'Pressure' : heatName(item.heat); where.textContent = item.spots ? flowName(item) : placeName(item);
+    name.textContent = item.spots ? 'Flow' : `${item.beat ? 'Pulsing ' : ''}${item.type === 'pressure' ? 'pressure' : heatName(item.heat).toLowerCase()}`.replace(/^./, c => c.toUpperCase()); where.textContent = item.spots ? flowName(item) : placeName(item);
     b.append(icon, name, where); return b; }));
   $('placements').scrollTop = top;
 }
@@ -760,6 +793,9 @@ $('size').addEventListener('input', e => { if (!current) return; current.size = 
 $('types').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
   current.type = b.dataset.type; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
 $('heat').addEventListener('input', e => { if (!current) return; current.heat = +e.target.value; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
+$('beat').addEventListener('input', e => { if (!current) return; const pace = +e.target.value; if (!current.beat) current.since = 0;
+  current.beat = pace < BEAT.min ? 0 : pace; paint(); savePoints(); });
+$('duty').addEventListener('input', e => { if (!current) return; current.duty = +e.target.value; paint(); savePoints(); });
 $('strength').addEventListener('input', e => { if (!current) return; current.strength = +e.target.value; paint(); savePoints(); });
 $('remove').addEventListener('click', () => { (current ?? flow).gone = true; current = flow = null; savePoints(); saveFlows(); paint(); });
 
