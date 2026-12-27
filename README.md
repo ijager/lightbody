@@ -4,7 +4,13 @@ Shows bodily sensations on a 3D body in the browser.
 
 ## Sensations prototype
 
-`sensations-prototype/` is a first prototype: a translucent figure of light, standing or seated cross-legged, with four sensations (forehead, spine, heart, crown) that can be switched on and off and adjusted in intensity and speed.
+`sensations-prototype/` is a first prototype: a translucent figure of light, standing or seated cross-legged, with four sensations (forehead, spine, heart, crown) that can be switched on and off and adjusted in intensity and speed. Tapping or clicking the body adds pressure points of your own:
+
+- With no point selected, a tap on the body adds a point and selects it.
+- With a point selected, a tap on the body moves it. Two sliders set its size and strength.
+- A tap on another point selects that one. A tap beside the body, or Done, deselects.
+
+A point is stored as a place on the skin, so it stays on the same spot in both poses.
 
 ### Run it
 
