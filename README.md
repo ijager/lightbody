@@ -7,12 +7,15 @@ Shows bodily sensations on a 3D body in the browser.
 `sensations-prototype/` is a first prototype: a translucent figure of light, standing or seated cross-legged, with four sensations (forehead, spine, heart, crown) that can be switched on and off and adjusted in intensity and speed. Tapping or clicking the body adds points of your own:
 
 - With no point selected, a tap on the body adds a point and selects it.
-- With a point selected, a tap on the body moves it. Choose whether it shows pressure or temperature. Sliders set its size, and its strength or how cold or warm it is.
+- With a point selected, a tap on the body moves it. A ring of icons around it holds its controls: pressure or temperature, size, strength or how cold or warm it is, pulse, and remove.
+- Pressing an icon turns the ring into a curved slider, with the value written in the bar below the body. The check mark, or a tap elsewhere, leads back to the icons.
 - A tap on another point selects that one. A tap beside the body, or Done, deselects.
+
+The ring keeps its size when you zoom, and steps aside while the figure turns. Near the edge of the screen it opens as a fan to the free side, so that it never covers the point.
 
 Pressure is a still white weight with tight rings. Warm is a soft glow that slowly breathes, and cold is a still star of frost, so the three differ in shape and movement as well as colour.
 
-Any point can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point and sends a ring out over the skin. The duty cycle, from 10 to 90%, sets how much of each beat the point is on before it ebbs away. That sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
+Any point can also pulse, from 32 to 160 times a minute. Each beat hits fast, widens the point and sends a ring out over the skin. The duty cycle, which joins the ring once a point pulses, runs from 10 to 90% and sets how much of each beat the point is on before it ebbs away. That sets it apart from the even breathing of warmth. The fastest stays below three flashes a second, for people whom flashing light can harm.
 
 **Draw flow** draws a path for energy to move along:
 
