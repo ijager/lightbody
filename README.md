@@ -12,7 +12,15 @@ Shows bodily sensations on a 3D body in the browser.
 
 Pressure is a still white weight with tight rings. Warm is a soft glow that slowly breathes, and cold is a still star of frost, so the three differ in shape and movement as well as colour.
 
-A point is stored as a place on the skin, so it stays on the same spot in both poses.
+**Draw flow** draws a path for energy to move along:
+
+- After pressing it, one stroke on the body draws the path, and energy runs in the direction of the stroke. A drag that starts beside the body, or two fingers, still turn the figure.
+- A tap anywhere on the glow of a flow selects it, and a mouse lights it up first. Sliders set its intensity and speed, and Reverse direction turns it around. A tap beside it, or Done, deselects.
+- A stroke only continues over connected skin, so it does not jump from an arm to the hip behind it.
+
+The bright line shows on the side of the body where it was drawn. From the other side only a soft glow shines through.
+
+Points and flows are stored as places on the skin, so they stay on the same spot in both poses.
 
 ### Run it
 

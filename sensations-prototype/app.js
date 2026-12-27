@@ -278,14 +278,19 @@ dress();   // never shown: it keeps the shaders ready, so that placing a point d
 // or on a thigh does not light up the next finger or the hand resting there.
 const FAR = .12 * SIZE.max;   // the largest point reaches no further
 let neighbours = null;
-function measureNear(p) {
+// How far each vertex is from a place, walking over the skin and no further than the limit.
+function walk({ triangle, weights }, limit) {
   if (!neighbours) { neighbours = Array.from({ length: COUNT }, () => new Set());
     for (let i = 0; i < T.length; i += 3) for (let j = 0; j < 3; j++) { const a = T[i + j], b = T[i + (j + 1) % 3]; neighbours[a].add(b); neighbours[b].add(a); } }
-  const corners = [0, 1, 2].map(j => T[p.triangle * 3 + j]), at = [0, 1, 2].map(k => corners.reduce((t, v, j) => t + p.weights[j] * P[v * 3 + k], 0));
+  const corners = [0, 1, 2].map(j => T[triangle * 3 + j]), at = [0, 1, 2].map(k => corners.reduce((t, v, j) => t + weights[j] * P[v * 3 + k], 0));
   const gap = (v, x, y, z) => Math.hypot(P[v * 3] - x, P[v * 3 + 1] - y, P[v * 3 + 2] - z);
   const far = new Map(corners.map(v => [v, gap(v, ...at)])), queue = [...corners];
   for (const v of queue) { const d = far.get(v);
-    for (const w of neighbours[v]) { const e = d + gap(w, P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); if (e < FAR && e < (far.get(w) ?? 9)) { far.set(w, e); queue.push(w); } } }
+    for (const w of neighbours[v]) { const e = d + gap(w, P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); if (e < limit && e < (far.get(w) ?? 9)) { far.set(w, e); queue.push(w); } } }
+  return far;
+}
+function measureNear(p) {
+  const far = walk(p, FAR);
   const near = new Float32Array(COUNT).fill(FAR); for (const [v, d] of far) near[v] = d;
   // nearest triangles first, so that a small point can draw just the start of the list
   const reached = []; for (let i = 0; i < T.length; i += 3) { const d = Math.min(near[T[i]], near[T[i + 1]], near[T[i + 2]]); if (d < FAR) reached.push([d, i]); }
@@ -349,22 +354,101 @@ function stepPoints(dt) {
   }
   if (pressed) pressSkin();
   marker.visible = !!current; if (current) { marker.position.copy(current.u.spotAt.value); marker.material.uniforms.around.value = current.size * EDGE; }
+  ends.forEach((m, i) => { m.visible = !!flow; if (flow) m.position.copy(flow.path[i * (KNOTS - 1)]); });
 }
 // The ring that shows which point is selected. It faces the viewer, and stays findable around a tiny point.
 const EDGE = .052;
-const marker = layer(new THREE.PlaneGeometry(2, 2), mat(`uniform float around, sharp; varying vec2 u; varying float r;
+const mark = around => { const m = layer(new THREE.PlaneGeometry(2, 2), mat(`uniform float around, sharp; varying vec2 u; varying float r;
   void main(){ vec4 e = modelViewMatrix * vec4(0., 0., 0., 1.); float pixel = -e.z * 2. / scale * sharp;
     r = max(around / pixel, 13.); u = position.xy * (r + 3.); e.xy += u * pixel; gl_Position = projectionMatrix * e; }`,
   `varying vec2 u; varying float r; void main(){ float d = abs(length(u) - r); gl_FragColor = vec4(vec3(.93, .96, .95), .9 * show * (1. - smoothstep(.5, 1.5, d))); }`,
-  { transparent: true, depthWrite: false, depthTest: false }, { around: { value: EDGE } }), 9);
-figure.add(marker);
+  { transparent: true, depthWrite: false, depthTest: false }, { around: { value: around } }), 9); figure.add(m); return m; };
+const marker = mark(EDGE), ends = [mark(0), mark(0)];   // a selected flow has a small ring at both ends
+
+// ---------- Flows drawn by touch ----------
+// A flow is a line of places on the skin, in the order they were drawn, so it follows the body in every pose.
+// The energy runs in that order. It uses the gold of the spine, because it is the same kind of sensation.
+const FLOW = { color: kind.spine.color, amount: 70, speed: 1, pace: .24, gap: .42, depth: .012, shortest: .05 };   // pace in metres a second, gap between two waves in metres
+const KNOTS = 64, flows = [];
+let flow = null, drawing = false;   // the selected flow, and whether the next stroke on the body draws one
+const FLOWING = `uniform vec3 path[${KNOTS}], cE; uniform float len, run, turns, power;
+vec3 onPath(float s){ float x = clamp(s, 0., 1.) * ${KNOTS - 1}. * .99999, t = fract(x); int i = int(x);
+  vec3 a = path[max(i - 1, 0)], b = path[i], c = path[i + 1], d = path[min(i + 2, ${KNOTS - 1})];
+  return .5 * (2. * b + (c - a) * t + (2. * a - 5. * b + 4. * c - d) * t * t + (3. * b - a - 3. * c + d) * t * t * t); }
+// a wave with a clear front and a fading trail, evenly spaced however long the path is
+float wave(float s, float front){ float k = fract((run - s * len) / ${FLOW.gap}); return exp(-k * 4.2) * smoothstep(0., front, k) * (1. - smoothstep(.85, 1., k)); }
+float tips(float s){ float m = min(s, 1. - s) * len; return smoothstep(-.004, .03, m); }
+// the path lies just under the skin, so its depth is taken a little closer to the viewer
+void put(vec3 p, float size){ vec4 e = modelViewMatrix * vec4(p, 1.); gl_PointSize = scale * size / -e.z; gl_Position = projectionMatrix * e;
+  vec4 n = projectionMatrix * (e + vec4(0., 0., .035, 0.)); gl_Position.z = n.z / n.w * gl_Position.w; }
+void skip(){ gl_PointSize = 0.; gl_Position = vec4(2., 2., 2., 1.); }
+`;
+// The light is a row of soft dots that overlap. Unlike a ribbon or tube it looks right from every side and in sharp bends.
+const row = n => { const g = new THREE.BufferGeometry(), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a[i * 3] = i;
+  g.setAttribute('position', new THREE.BufferAttribute(a, 3)); return g; };
+const flowRows = { halo: row(260), core: row(1100), sparks: sparks(150, (i, a, b) => { a[i * 3] = i; b[i * 3] = random(); b[i * 3 + 1] = random() * 6.283; b[i * 3 + 2] = random(); }) };
+const flowRow = (n, every, size, front, light) => [`${FLOWING} varying float a; varying float w;
+  void main(){ float n = min(${n}., ceil(len / ${every}) + 1.); if (position.x >= n) { skip(); return; }
+    float s = position.x / max(1., n - 1.); w = wave(s, ${front}); a = (${light}) * tips(s) * max(1., len / n / ${every}); put(onPath(s), ${size}); }`,
+  `uniform vec3 cE; uniform float power; varying float a; varying float w; void main(){ float r = length(gl_PointCoord - .5) * 2.;
+    float d = max(0., 1. - r * r); gl_FragColor = vec4(mix(cE, vec3(1.), .4 * w) * d * d * a * power, 1.); }`];
+function dressFlow() {
+  const u = { path: { value: Array.from({ length: KNOTS }, () => new THREE.Vector3()) }, cE: { value: vec(FLOW.color) }, len: { value: 0 }, run: { value: 0 }, turns: { value: 0 }, power: { value: 0 } };
+  const group = new THREE.Group(); group.visible = false; figure.add(group);
+  // The wide glow shines through the body; the bright line and the sparks are only seen from the side they are on.
+  group.add(layer(flowRows.halo, mat(...flowRow(260, '.012', '.085', '.16', '.035 + .15 * w'), inside, u), 5, THREE.Points),
+    layer(flowRows.core, mat(...flowRow(1100, '.0035', '.017', '.05', '.05 + .42 * w'), glow, u), 6, THREE.Points),
+    layer(flowRows.sparks, mat(`${FLOWING} attribute vec3 extra; varying float a;
+      void main(){ if (position.x >= len / .011) { skip(); return; }
+        float s = fract(extra.x + turns * (.8 + .5 * extra.z)), t = extra.y + s * len * 14.;
+        vec3 p = onPath(s), way = normalize(onPath(s + .02) - onPath(s - .02) + 1e-5), side = normalize(cross(way, abs(way.y) < .8 ? vec3(0., 1., 0.) : vec3(1., 0., 0.)));
+        p += (side * cos(t) + cross(way, side) * sin(t)) * (.006 + .017 * extra.z);
+        a = tips(s) * (.3 + 1.1 * wave(s, .05)); put(p, .006 + .008 * extra.z); }`,
+      `${DOT} uniform vec3 cE; uniform float power; varying float a; void main(){ gl_FragColor = vec4(mix(cE, vec3(1.), .4) * dot_() * a * power, 1.); }`, glow, u), 7, THREE.Points));
+  return { u, group, path: u.path.value };
+}
+dressFlow();   // never shown: it keeps the shaders ready
+
+// Evenly spaced places along a line of positions.
+function evenly(line, n, to = Array.from({ length: n }, () => new THREE.Vector3())) {
+  const far = [0]; for (let i = 1; i < line.length; i++) far.push(far[i - 1] + line[i].distanceTo(line[i - 1]));
+  const all = far.at(-1); let j = 1;
+  for (let i = 0; i < n; i++) { const d = all * i / (n - 1); while (j < line.length - 1 && far[j] < d) j++;
+    to[i].lerpVectors(line[j - 1], line[j], far[j] > far[j - 1] ? Math.min(1, (d - far[j - 1]) / (far[j] - far[j - 1])) : 0); }
+  return to;
+}
+const lengthOf = line => line.reduce((t, p, i) => i ? t + p.distanceTo(line[i - 1]) : 0, 0);
+// The path in a pose: just under the skin, with the trembling of the hand smoothed out.
+function pathIn(spots, which, to) {
+  const out = new THREE.Vector3();
+  const raw = spots.map(s => onSkin(s, which, 'position', new THREE.Vector3()).addScaledVector(onSkin(s, which, 'normal', out).normalize(), -FLOW.depth));
+  const line = evenly(raw, Math.min(400, Math.max(8, Math.ceil(lengthOf(raw) / .015))));
+  for (let k = 0; k < 8; k++) { let before = line[0].clone();
+    for (let i = 1; i < line.length - 1; i++) { const here = line[i].clone(); line[i].multiplyScalar(2).add(before).add(line[i + 1]).multiplyScalar(.25); before = here; } }
+  return evenly(line, KNOTS, to);
+}
+function route(f) { if (f.spots.length > 1) { pathIn(f.spots, pose, f.path); f.u.len.value = lengthOf(f.path); } }
+function addFlow(spots, { amount = FLOW.amount, speed = FLOW.speed } = {}) {
+  const f = { ...dressFlow(), spots, amount, speed, level: 0, lit: 0, gone: false }; f.u.run.value = FLOW.gap * .3; route(f); flows.push(f); return f; }
+const drawn = () => flows.filter(f => !f.gone && f !== stroke?.flow);
+function saveFlows() { try { localStorage.setItem(KEY + '-flows', JSON.stringify(drawn().map(({ spots, amount, speed }) => ({ amount, speed,
+  spots: spots.map(s => [s.triangle, ...s.weights.map(w => +w.toFixed(3))]) })))); } catch {} }
+function stepFlows(dt) {
+  for (const f of [...flows]) {
+    const goal = f.gone ? 0 : f.amount / 100; f.lit += ((f === hovered ? 1 : 0) - f.lit) * (1 - Math.exp(-dt * 14)); f.level += (goal - f.level) * (1 - Math.exp(-dt * 7)); if (Math.abs(goal - f.level) < .002) f.level = goal;
+    const { len, run, turns, power } = f.u;
+    if (playing && len.value) { const d = dt * f.speed * FLOW.pace; run.value = (run.value + d) % FLOW.gap; turns.value = (turns.value + d / Math.max(len.value, .1)) % 1000; }
+    power.value = Math.max(f.level, f.lit * .6) * (1 + .9 * f.lit) * 1.4 * U.show.value; f.group.visible = power.value > 0 && len.value > 0;
+    if (f.gone && f.level === 0) { flows.splice(flows.indexOf(f), 1); figure.remove(f.group); f.group.traverse(m => m.material?.dispose()); }
+  }
+}
 
 // ---------- Camera ----------
 const focus = { forehead: [foreheadAt, .85], spine: [at(H * .72, 0), 2.1], heart: [heartAt, 1.25], crown: [at(H * .985, .03), 1.0] };
 const TOP = { stand: H, sit: H + BODY.poses.sit.lift };
 let pose = 'stand', nextPose = 'stand';
 try { if (localStorage.getItem(KEY + '-pose') === 'sit') nextPose = 'sit'; } catch {}
-function wear(p) { pose = nextPose = p; for (const m of bodies) m.geometry = skins[p]; U.lift.value = torso.position.y = BODY.poses[p].lift; points.forEach(followSkin); pressed = true; }
+function wear(p) { pose = nextPose = p; for (const m of bodies) m.geometry = skins[p]; U.lift.value = torso.position.y = BODY.poses[p].lift; points.forEach(followSkin); flows.forEach(route); pressed = true; }
 wear(nextPose);
 try {
   // '-point' is where the version with a single point kept it
@@ -373,11 +457,18 @@ try {
   for (const s of saved) if (s && Number.isInteger(s.triangle) && s.triangle >= 0 && s.triangle < T.length / 3 && s.weights?.length === 3 && s.weights.every(Number.isFinite))
     addPoint(s, { type: s.type === 'temperature' ? s.type : 'pressure', size: within(s.size, SIZE, 1), strength: within(s.strength, STRENGTH, STRENGTH.normal), heat: within(s.heat, HEAT, HEAT.normal) });
 } catch {}
+try {
+  const isSpot = s => Array.isArray(s) && s.length === 4 && Number.isInteger(s[0]) && s[0] >= 0 && s[0] < T.length / 3 && s.every(Number.isFinite);
+  const within = (v, max, normal) => Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : normal;
+  for (const f of JSON.parse(localStorage.getItem(KEY + '-flows')) ?? []) if (Array.isArray(f?.spots) && f.spots.length > 1 && f.spots.every(isSpot))
+    addFlow(f.spots.map(([triangle, ...weights]) => ({ triangle, weights })), { amount: within(f.amount, 100, FLOW.amount), speed: within(f.speed, 3, FLOW.speed) });
+} catch {}
 let close = false, closeTo = null, angle = .42, move = null;
 const wholeDistance = () => { const t = Math.tan(camera.fov * Math.PI / 360); return nextPose === 'sit' ? Math.max(TOP.sit * .74 / t, .60 / t / camera.aspect) : Math.max(H * .60 / t, .40 / t / camera.aspect); };
+const around = path => { const ball = new THREE.Sphere().setFromPoints(path); return [ball.center, Math.max(.9, ball.radius * 4.6)]; };
 function look(jump) {
-  const own = close && typeof closeTo === 'object';   // a point rather than one of the sensations
-  const [place, base] = own ? [onSkin(closeTo, nextPose, 'position', new THREE.Vector3()), .9] : close ? focus[closeTo] : [at(nextPose === 'sit' ? TOP.sit * .56 : H * .545, 0), 0];
+  const own = close && typeof closeTo === 'object';   // a point or a flow rather than one of the sensations
+  const [place, base] = own ? closeTo.spots ? around(pathIn(closeTo.spots, nextPose)) : [onSkin(closeTo, nextPose, 'position', new THREE.Vector3()), .9] : close ? focus[closeTo] : [at(nextPose === 'sit' ? TOP.sit * .56 : H * .545, 0), 0];
   const centre = place.clone(); if (close && !own) centre.y += BODY.poses[nextPose].lift;
   const distance = close ? base * Math.max(1, .75 / camera.aspect) : wholeDistance(), up = .06;
   const to = new THREE.Vector3(Math.sin(angle) * Math.cos(up), Math.sin(up), Math.cos(angle) * Math.cos(up)).multiplyScalar(distance);
@@ -409,30 +500,33 @@ function size() {
 const watch = new ResizeObserver(size); watch.observe($('view').parentElement);
 
 // ---------- Controls ----------
+const view = $('view');
 $('list').innerHTML = KINDS.map(k => `<div class="row" data-id="${k.id}" style="--k:${k.color}"><button class="name" id="pick-${k.id}">${k.name}</button><button class="sw" id="on-${k.id}" role="switch" aria-label="${k.name}"><i></i></button></div>`).join('');
 function paint() {
   for (const row of document.querySelectorAll('.row')) { const k = kind[row.dataset.id];
-    const on = !current && k.id === selected; row.classList.toggle('sel', on); row.children[0].setAttribute('aria-pressed', on); row.children[1].setAttribute('aria-checked', k.on); }
-  const own = !!current, k = kind[selected];
+    const on = !current && !flow && k.id === selected; row.classList.toggle('sel', on); row.children[0].setAttribute('aria-pressed', on); row.children[1].setAttribute('aria-checked', k.on); }
+  const own = !!current, k = flow ?? kind[selected];
   paintPoint();
-  $('of-kind').hidden = $('list').hidden = own; $('of-point').hidden = $('types').hidden = !own;
-  document.documentElement.style.setProperty('--c', own ? PRESSURE : k.color);
+  $('of-kind').hidden = own; $('list').hidden = own || !!flow; $('of-point').hidden = $('types').hidden = !own; $('of-flow').hidden = !flow;
+  view.classList.toggle('drawing', drawing);
+  document.documentElement.style.setProperty('--c', own ? PRESSURE : flow ? FLOW.color : k.color);
   $('pose').textContent = nextPose === 'sit' ? 'Stand' : 'Sit'; $('v-close').textContent = close ? 'Whole' : 'Closer'; $('play').textContent = playing ? 'Pause' : 'Play';
   if (own) return;
-  $('l-amount').textContent = `${k.name} intensity`; $('l-speed').textContent = `${k.name} speed`;
+  const name = flow ? 'Flow' : k.name; $('l-amount').textContent = `${name} intensity`; $('l-speed').textContent = `${name} speed`;
   $('amount').value = k.amount; $('speed').value = k.speed;
   $('amount').style.setProperty('--p', `${k.amount}%`); $('speed').style.setProperty('--p', `${k.speed / 3 * 100}%`);
   $('o-amount').textContent = `${k.amount}%`; $('o-speed').textContent = k.speed ? `${(+k.speed).toFixed(1)}×` : 'Still';
   $('speed').setAttribute('aria-valuetext', $('o-speed').textContent);
 }
 $('list').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
-  const k = kind[b.parentElement.dataset.id]; const changed = current || selected !== k.id; selected = k.id; current = null;
+  const k = kind[b.parentElement.dataset.id]; const changed = current || flow || selected !== k.id; selected = k.id; current = flow = null; draw(false);
   if (b.classList.contains('sw')) k.on = !k.on;
   if (close && changed) { closeTo = selected; look(); } paint(); save(); });
-$('amount').addEventListener('input', e => { const k = kind[selected]; k.amount = +e.target.value; k.on = true; paint(); save(); });
-$('speed').addEventListener('input', e => { kind[selected].speed = +e.target.value; paint(); save(); });
+$('amount').addEventListener('input', e => { const k = flow ?? kind[selected]; k.amount = +e.target.value; if (!flow) k.on = true; paint(); keep(); });
+$('speed').addEventListener('input', e => { (flow ?? kind[selected]).speed = +e.target.value; paint(); keep(); });
+const keep = () => flow ? saveFlows() : save();
 for (const [id, a] of [['v-front', 0], ['v-side', Math.PI / 2], ['v-back', Math.PI]]) $(id).addEventListener('click', () => { angle = a; look(); });
-$('v-close').addEventListener('click', () => { angle = controls.getAzimuthalAngle(); close = !close; closeTo = current ?? selected; look(); paint(); });
+$('v-close').addEventListener('click', () => { angle = controls.getAzimuthalAngle(); close = !close; closeTo = current ?? flow ?? selected; look(); paint(); });
 $('pose').addEventListener('click', () => { nextPose = nextPose === 'sit' ? 'stand' : 'sit'; angle = controls.getAzimuthalAngle(); look(); paint();
   try { localStorage.setItem(KEY + '-pose', nextPose); } catch {} });
 $('play').addEventListener('click', () => { playing = !playing; paint(); });
@@ -460,38 +554,108 @@ function pointUnder(x, y, slack) {
   let best = null, least = 1;
   for (const p of placed()) { if (p === current) continue;
     figure.localToWorld(seen.copy(p.u.spotAt.value)); const away = seen.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
-    ray.set(eye, seen.clone().sub(eye).normalize());
-    const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .03) continue;   // behind other skin
+    const way = seen.clone().sub(eye).normalize();
     seen.project(camera); const d = Math.hypot((seen.x + 1) / 2 * box.width + box.left - x, (1 - seen.y) / 2 * box.height + box.top - y) / Math.max(slack, .022 * p.size * perMetre / away);
-    if (d < least) { least = d; best = p; } }
+    if (d >= least) continue;
+    ray.set(eye, way); const [hit] = ray.intersectObject(bodies[2], false); if (hit && hit.distance < away - .03) continue;   // behind other skin
+    least = d; best = p; }
   return best;
 }
+// The drawn flow under a finger. All of its glow counts, because that is what looks like the flow. Through the body, where
+// the glow is faint, and while a point is selected, which may be moved close to a flow, only the middle of it does.
+function flowUnder(x, y, touch) {
+  const box = view.getBoundingClientRect(), perMetre = box.height / 2 / Math.tan(camera.fov * Math.PI / 360);
+  const spot = new THREE.Vector2(x, y), a = new THREE.Vector2(), b = new THREE.Vector2(), side = new THREE.Vector2(), narrow = touch ? 13 : 9, wide = touch ? 22 : 16;
+  const skinAt = skinUnder(x, y, 0), skin = skinAt && figure.localToWorld(onSkin(skinAt, pose, 'position', new THREE.Vector3()));
+  let best = null, least = 2;
+  eye.setFromMatrixPosition(camera.matrixWorld);
+  for (const f of drawn()) f.path.forEach((p, i) => {
+    figure.localToWorld(seen.copy(p)); const away = seen.distanceTo(eye), hidden = skin && skin.distanceTo(eye) < away - .07;
+    seen.project(camera); a.copy(b); b.set((seen.x + 1) / 2 * box.width + box.left, (1 - seen.y) / 2 * box.height + box.top); if (!i) return;
+    side.subVectors(b, a); const t = ((spot.x - a.x) * side.x + (spot.y - a.y) * side.y) / (side.lengthSq() || 1);
+    const d = a.clone().addScaledVector(side, Math.min(1, Math.max(0, t))).distanceTo(spot) / (hidden || current ? narrow : Math.max(wide, .034 * perMetre / away));
+    // a flow on the near side goes before one that shines through
+    if (d < 1 && d + (hidden ? 1 : 0) < least) { least = d + (hidden ? 1 : 0); best = f; } });
+  return best;
+}
+// With a mouse, what a click would select lights up first.
+let hovered = null;
+function hover(e) {
+  const free = e?.pointerType === 'mouse' && !e.buttons && !drawing && !test && nextPose === pose, point = free && pointUnder(e.clientX, e.clientY, 8);
+  hovered = free && !point ? flowUnder(e.clientX, e.clientY, false) : null; if (hovered === flow) hovered = null;
+  view.classList.toggle('pick', !!(point || hovered));
+}
+
+// ---------- Drawing a flow ----------
+// After pressing Draw flow, one stroke on the body draws. A drag that starts beside the body, or two fingers, still turn it.
+let stroke = null, tooShort = false;
+function draw(on) { if (!on) dropStroke(); drawing = on; tooShort = false; controls.enableRotate = true; controls.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN; }
+function dropStroke() { if (!stroke) return; stroke.flow.gone = true; stroke = null; }
+// The next place must be close by over the skin, so that a stroke along an arm does not jump to the hip behind it.
+const LEAP = .14;
+function joined(a, b) {
+  const far = walk(a, LEAP), to = onSkin(b, 'stand', 'position', new THREE.Vector3());
+  return [0, 1, 2].some(j => { const v = T[b.triangle * 3 + j]; return (far.get(v) ?? 9) + corner.fromArray(P, v * 3).distanceTo(to) < LEAP; });
+}
+function extend(x, y, slack) {
+  const { flow: f } = stroke, steps = Math.min(12, Math.ceil(Math.hypot(x - stroke.x, y - stroke.y) / 8)), from = [stroke.x, stroke.y], a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let i = 1; i <= steps; i++) {
+    const found = skinUnder(from[0] + (x - from[0]) * i / steps, from[1] + (y - from[1]) * i / steps, i === steps ? slack : 0), end = f.spots.at(-1);
+    if (found && onSkin(found, pose, 'position', a).distanceTo(onSkin(end, pose, 'position', b)) > .008 && joined(end, found)) f.spots.push(found);
+  }
+  stroke.x = x; stroke.y = y; route(f);
+}
+// Heard before the camera controls hear it, to keep them from turning the body during a stroke.
+view.parentElement.addEventListener('pointerdown', e => {
+  if (!drawing || e.target !== view) return;
+  controls.enableRotate = true;
+  if (!e.isPrimary) { dropStroke(); return; }
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || nextPose !== pose || test) return;
+  const slack = e.pointerType === 'mouse' ? 4 : 12, found = skinUnder(e.clientX, e.clientY, slack); if (!found) return;
+  dropStroke(); controls.enableRotate = false; move = null;
+  stroke = { id: e.pointerId, x: e.clientX, y: e.clientY, slack, flow: addFlow([found]) };
+}, true);
+view.addEventListener('pointermove', e => { if (stroke?.id === e.pointerId) extend(e.clientX, e.clientY, stroke.slack); });
+view.addEventListener('pointerup', e => { if (stroke?.id !== e.pointerId) return;
+  extend(e.clientX, e.clientY, stroke.slack); const f = stroke.flow;
+  if (f.u.len.value < FLOW.shortest) { dropStroke(); controls.enableRotate = tooShort = true; }
+  else { stroke = null; draw(false); flow = f; saveFlows(); }
+  paint(); });
+view.addEventListener('pointercancel', e => { if (stroke?.id === e.pointerId) { dropStroke(); controls.enableRotate = true; } });
+$('draw').addEventListener('click', () => { current = flow = null; draw(!drawing); paint(); });
+$('reverse').addEventListener('click', () => { if (!flow) return; flow.spots.reverse(); route(flow); saveFlows(); });
+
 const fingers = new Set(); let press = null;
-const view = $('view');
 view.addEventListener('pointerdown', e => {
   if (e.isPrimary) fingers.clear();   // in case the end of an earlier touch was never reported
   fingers.add(e.pointerId); press = null;
-  if (fingers.size > 1 || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || nextPose !== pose || test) return;
+  if (fingers.size > 1 || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || nextPose !== pose || test || drawing) return;
   const touch = e.pointerType !== 'mouse';
   // Looked up now, because the figure may still be turning when the finger lifts.
-  press = { id: e.pointerId, x: e.clientX, y: e.clientY, reach: touch ? 9 : 4, found: skinUnder(e.clientX, e.clientY, touch ? 14 : 4), point: pointUnder(e.clientX, e.clientY, touch ? 13 : 8) };
+  press = { id: e.pointerId, x: e.clientX, y: e.clientY, reach: touch ? 9 : 4, found: skinUnder(e.clientX, e.clientY, touch ? 14 : 4), point: pointUnder(e.clientX, e.clientY, touch ? 13 : 8),
+    flow: flowUnder(e.clientX, e.clientY, touch) };
 });
 const travelled = e => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > press.reach) press = null; };
-view.addEventListener('pointermove', travelled);
+view.addEventListener('pointermove', e => { travelled(e); hover(e); });
+view.addEventListener('pointerleave', () => hover());
 view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointerId);
   if (press?.id === e.pointerId) {
-    if (press.point) current = press.point;
-    else if (!press.found) current = null;
+    if (press.point) { current = press.point; flow = null; }
+    else if (press.flow) { flow = press.flow; current = null; }
+    else if (!press.found || flow) current = flow = null;
     else { if (current) place(current, press.found); else current = addPoint(press.found, latest); savePoints(); }
-    paint(); }
+    hovered = null; view.classList.remove('pick'); paint(); }
   press = null; });
 view.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); press = null; });
 let latest = {};   // a new point starts as the same kind of point as the last one changed
 function paintPoint() {
-  const tap = matchMedia('(pointer: fine)').matches ? 'Click' : 'Tap', p = current, n = placed().length;
-  $('point').classList.toggle('sel', !!p); $('remove').hidden = $('done').hidden = !p;
-  $('title').textContent = p ? 'Your point' : n ? `${n} ${n > 1 ? 'points' : 'point'}` : 'No points yet';
-  $('hint').textContent = p ? `${tap} to move it` : n ? `${tap} the body to add one, or a point to change it` : `${tap} the body to place a point`;
+  const fine = matchMedia('(pointer: fine)').matches, tap = fine ? 'Click' : 'Tap', p = current, any = placed().length + drawn().length;
+  const count = (n, one) => n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [];
+  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('remove').hidden = $('done').hidden = !p && !flow;
+  $('draw').hidden = !!p || !!flow; $('draw').textContent = drawing ? 'Cancel' : 'Draw flow';
+  [$('title').textContent, $('hint').textContent] = drawing ? [tooShort ? 'Draw a longer line' : 'Draw on the body', 'Drag beside it to turn']
+    : p ? ['Your point', `${tap} to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
+    : [any ? [...count(placed().length, 'point'), ...count(drawn().length, 'flow')].join(', ') : 'Nothing placed yet', any ? `${tap} to add or change` : `${tap} to place a point`];
   if (!p) return;
   for (const b of $('types').children) b.setAttribute('aria-pressed', b.dataset.type === p.type);
   const press = p.type === 'pressure'; $('row-strength').hidden = !press; $('row-heat').hidden = press;
@@ -503,17 +667,18 @@ function paintPoint() {
   $('o-size').textContent = `${Math.round(p.size * 8)} cm`; $('o-strength').textContent = `${p.strength}%`;
   $('size').setAttribute('aria-valuetext', $('o-size').textContent);
 }
-$('done').addEventListener('click', () => { current = null; paint(); });
+$('done').addEventListener('click', () => { current = flow = null; paint(); });
 $('size').addEventListener('input', e => { if (!current) return; current.size = sizeAt(+e.target.value); resize(current); paint(); savePoints(); });
 $('types').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
   current.type = b.dataset.type; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
 $('heat').addEventListener('input', e => { if (!current) return; current.heat = +e.target.value; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
 $('strength').addEventListener('input', e => { if (!current) return; current.strength = +e.target.value; paint(); savePoints(); });
-$('remove').addEventListener('click', () => { current.gone = true; current = null; savePoints(); paint(); });
+$('remove').addEventListener('click', () => { (current ?? flow).gone = true; current = flow = null; savePoints(); saveFlows(); paint(); });
 
 // ---------- Speed readout and test ----------
 let frames = 0, since = 0, slowSeconds = 0, test = null;
 $('test').addEventListener('click', () => { if (test) return;
+  draw(false); paint();
   test = { left: 6, times: [], playing }; playing = true; $('test').textContent = 'Testing'; });
 function measure(ms) {
   if (test) { test.times.push(ms); test.left -= ms / 1000; figure.rotation.y += ms / 1000 * Math.PI / 3;
@@ -545,12 +710,12 @@ function step(dt) {
     U.level.value[AXES[k.id]] = k.level * 1.25 * U.show.value; U.phase.value[AXES[k.id]] = k.phase % 1000;
     for (const m of parts[k.id]) m.visible = k.level > .002;
   }
-  stepPoints(dt);
+  stepPoints(dt); stepFlows(dt);
   glide(dt); controls.update(); renderer.render(scene, camera);
 }
 let last = 0;
 function loop(now) { const ms = now - last; last = now; if (ms < 1000) { step(Math.min(ms, 100) / 1000); measure(ms); } requestAnimationFrame(loop); }
 
 paint(); size(); look(true); renderer.compile(scene, camera); $('msg').textContent = '';
-if (window.__still) window.__still({ camera, controls, placed, current: () => current, step, kind, wear, look, set: o => { if ('close' in o) close = o.close; if ('angle' in o) angle = o.angle; if (o.selected) selected = o.selected; closeTo = selected; look(true); paint(); } });
+if (window.__still) window.__still({ camera, controls, placed, current: () => current, flows, flow: () => flow, step, kind, wear, look, set: o => { if ('close' in o) close = o.close; if ('angle' in o) angle = o.angle; if (o.selected) selected = o.selected; closeTo = selected; look(true); paint(); } });
 else requestAnimationFrame(loop);
