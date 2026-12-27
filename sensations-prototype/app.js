@@ -443,7 +443,7 @@ function pathIn(spots, which, to) {
 }
 function route(f) { if (f.spots.length > 1) { pathIn(f.spots, pose, f.path); f.u.len.value = lengthOf(f.path); } }
 function addFlow(spots, { amount = FLOW.amount, speed = FLOW.speed, color = FLOW.color } = {}) {
-  const f = { ...dressFlow(), spots, amount, speed, color, level: 0, lit: 0, gone: false }; f.u.run.value = FLOW.gap * .3; f.u.cE.value.copy(asLight(color)); route(f); flows.push(f); return f; }
+  const f = { ...dressFlow(), spots, amount, speed, color, hold: .5, level: 0, lit: 0, gone: false }; f.u.run.value = FLOW.gap * .3; f.u.cE.value.copy(asLight(color)); route(f); flows.push(f); return f; }
 const drawn = () => flows.filter(f => !f.gone && f !== stroke?.flow);
 function saveFlows() { try { localStorage.setItem(KEY + '-flows', JSON.stringify(drawn().map(({ spots, amount, speed, color }) => ({ amount, speed, color,
   spots: spots.map(s => [s.triangle, ...s.weights.map(w => +w.toFixed(3))]) })))); } catch {} }
@@ -533,23 +533,16 @@ const watch = new ResizeObserver(size); watch.observe($('view').parentElement);
 const view = $('view');
 $('list').innerHTML = CHAKRAS.map(c => `<div class="row" data-id="${c.id}" style="--k:${c.color}"><button class="name" id="pick-${c.id}">${c.name}</button><button class="sw" id="on-${c.id}" role="switch" aria-label="${c.name}"><i></i></button></div>`).join('');
 const chakra = id => points.find(p => p.chakra?.id === id);
+const chosen = () => current ?? flow, alone = () => !!flow || !!current && !current.chakra;   // a chakra leaves the panel as it is
 function paint() {
   for (const row of document.querySelectorAll('.row')) { const p = chakra(row.dataset.id), on = p === current;
     row.classList.toggle('sel', on); row.children[0].setAttribute('aria-pressed', on); row.children[1].setAttribute('aria-checked', p.on); }
-  const own = !!current && !current.chakra;
   paintPoint(); paintRing();
-  $('list').hidden = !!flow; $('of-flow').hidden = $('levels').hidden = !flow;
-  view.classList.toggle('drawing', drawing); if (flow) paintColor();
+  view.classList.toggle('drawing', drawing);
   listing &&= !drawing && placed().length + drawn().length > 0; $('placements').hidden = !listing; if (listing) paintList();
-  for (const id of ['levels', 'list', 'of-flow']) $(id).hidden ||= listing;
-  $('point').parentElement.classList.toggle('bare', own && !listing);
+  $('list').hidden = listing;
+  $('point').parentElement.classList.toggle('bare', alone() && !listing);
   $('pose').textContent = nextPose === 'sit' ? 'Stand' : 'Sit'; $('v-close').textContent = close ? 'Whole' : 'Closer'; $('play').textContent = playing ? 'Pause' : 'Play';
-  if (!flow || listing) return;
-  const k = flow; document.documentElement.style.setProperty('--c', css(asLight(k.color)));
-  $('amount').value = k.amount; $('speed').value = k.speed;
-  $('amount').style.setProperty('--p', `${k.amount}%`); $('speed').style.setProperty('--p', `${k.speed / 3 * 100}%`);
-  $('o-amount').textContent = `${k.amount}%`; $('o-speed').textContent = k.speed ? `${(+k.speed).toFixed(1)}×` : 'Still';
-  $('speed').setAttribute('aria-valuetext', $('o-speed').textContent);
 }
 // The switch turns a chakra on or off. Its name selects it, so that the ring of controls opens around it.
 $('list').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
@@ -557,8 +550,6 @@ $('list').addEventListener('click', e => { const b = e.target.closest('button');
   if (b.classList.contains('sw')) { p.on = !p.on; if (!p.on && current === p) current = null; }
   else { p.on = true; current = current === p ? null : p; if (current) show(p); }
   paint(); savePoints(); });
-$('amount').addEventListener('input', e => { if (!flow) return; flow.amount = +e.target.value; paint(); saveFlows(); });
-$('speed').addEventListener('input', e => { if (!flow) return; flow.speed = +e.target.value; paint(); saveFlows(); });
 for (const [id, a] of [['v-front', 0], ['v-side', Math.PI / 2], ['v-back', Math.PI]]) $(id).addEventListener('click', () => { angle = a; look(); });
 $('v-close').addEventListener('click', () => { angle = controls.getAzimuthalAngle(); close = !close; closeTo = current ?? flow; look(); paint(); });
 $('pose').addEventListener('click', () => { nextPose = nextPose === 'sit' ? 'stand' : 'sit'; angle = controls.getAzimuthalAngle(); look(); paint();
@@ -598,6 +589,7 @@ function pointUnder(x, y, slack) {
 }
 // The drawn flow under a finger. All of its glow counts, because that is what looks like the flow. Through the body, where
 // the glow is faint, and while a point is selected, which may be moved close to a flow, only the middle of it does.
+// Also tells how far along the flow the finger is, from 0 to 1.
 function flowUnder(x, y, touch) {
   const box = view.getBoundingClientRect(), perMetre = box.height / 2 / Math.tan(camera.fov * Math.PI / 360);
   const spot = new THREE.Vector2(x, y), a = new THREE.Vector2(), b = new THREE.Vector2(), side = new THREE.Vector2(), narrow = touch ? 13 : 9, wide = touch ? 22 : 16;
@@ -610,14 +602,14 @@ function flowUnder(x, y, touch) {
     side.subVectors(b, a); const t = ((spot.x - a.x) * side.x + (spot.y - a.y) * side.y) / (side.lengthSq() || 1);
     const d = a.clone().addScaledVector(side, Math.min(1, Math.max(0, t))).distanceTo(spot) / (hidden || current ? narrow : Math.max(wide, .034 * perMetre / away));
     // a flow on the near side goes before one that shines through
-    if (d < 1 && d + (hidden ? 1 : 0) < least) { least = d + (hidden ? 1 : 0); best = f; } });
+    if (d < 1 && d + (hidden ? 1 : 0) < least) { least = d + (hidden ? 1 : 0); best = { flow: f, at: (i - 1 + Math.min(1, Math.max(0, t))) / (KNOTS - 1) }; } });
   return best;
 }
 // With a mouse, what a click would select lights up first.
 let hovered = null;
 function hover(e) {
   const free = e?.pointerType === 'mouse' && !e.buttons && !drawing && !test && nextPose === pose, point = free && pointUnder(e.clientX, e.clientY, 8);
-  hovered = free && !point ? flowUnder(e.clientX, e.clientY, false) : null; if (hovered === flow) hovered = null;
+  hovered = free && !point ? flowUnder(e.clientX, e.clientY, false)?.flow : null; if (hovered === flow) hovered = null;
   view.classList.toggle('pick', !!(point || hovered));
 }
 
@@ -672,22 +664,15 @@ view.addEventListener('pointerup', e => { if (stroke?.id !== e.pointerId) return
   extend(e.clientX, e.clientY, stroke.slack); const f = stroke.flow;
   if (f.u.len.value - stroke.from < FLOW.shortest) { dropStroke(); controls.enableRotate = tooShort = true; tooFar = false; }
   else if (onward) { onward.push(stroke.before); stroke = null; tooShort = tooFar = false; controls.enableRotate = true; saveFlows(); }
-  else { stroke = null; draw(false); flow = f; saveFlows(); }
+  else { stroke = null; draw(false); flow = f; f.hold = 1; saveFlows(); }
   paint(); });
 view.addEventListener('pointercancel', e => { if (stroke?.id === e.pointerId) { dropStroke(); controls.enableRotate = true; } });
 $('draw').addEventListener('click', () => { current = flow = null; draw(!drawing); paint(); });
-$('reverse').addEventListener('click', () => { if (!flow) return; flow.spots.reverse(); if (onward) onward = []; route(flow); saveFlows(); paint(); });
-$('continue').addEventListener('click', () => { if (flow) draw(!onward, true); paint(); });
+$('reverse').addEventListener('click', () => { if (!flow) return; flow.spots.reverse(); flow.hold = 1 - flow.hold; route(flow); saveFlows(); paint(); });
+$('continue').addEventListener('click', () => { if (flow) draw(true, true); paint(); });
 $('undo').addEventListener('click', () => { if (!onward?.length) return; dropStroke(); flow.spots.length = onward.pop(); route(flow); tooShort = tooFar = false; saveFlows(); paint(); });
 
-$('colors').innerHTML = COLORS.map(([name, hex]) => `<button data-color="${hex}" aria-label="${name}" title="${name}" style="--k:${hex}"><i></i></button>`).join('') + $('colors').innerHTML;
-function paintColor() {
-  let listed = false;
-  for (const b of $('colors').querySelectorAll('button')) { const on = b.dataset.color === flow.color; listed ||= on; b.setAttribute('aria-pressed', on); }
-  $('own-color').classList.toggle('on', !listed); $('color').value = flow.color;
-}
 function recolor(hex) { if (!flow) return; flow.color = lastColor = hex; flow.u.cE.value.copy(asLight(hex)); paint(); saveFlows(); }
-$('colors').addEventListener('click', e => { const b = e.target.closest('button'); if (b) recolor(b.dataset.color); });
 $('color').addEventListener('input', e => recolor(e.target.value.toLowerCase()));
 
 const fingers = new Set(); let press = null;
@@ -707,7 +692,7 @@ view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointer
   if (press?.id === e.pointerId) {
     if (press.point) { current = press.point; flow = null; }
     else if (dial) dial = null;   // the first tap elsewhere only leaves the slider, so that a miss does not move the point
-    else if (press.flow) { flow = press.flow; current = null; }
+    else if (press.flow) { ({ flow } = press.flow); flow.hold = press.flow.at; current = null; }
     else if (!press.found || flow || current?.chakra) current = flow = null;
     else { if (current) place(current, press.found); else current = addPoint(press.found, latest); savePoints(); }
     hovered = null; listing = false; view.classList.remove('pick'); paint(); }
@@ -718,13 +703,13 @@ let latest = {};   // a new point starts as the same kind of point as the last o
 function paintPoint() {
   const fine = matchMedia('(pointer: fine)').matches, tap = fine ? 'Click' : 'Tap', p = current, any = placed().length + drawn().length;
   const count = (n, one) => n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [];
-  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('done').hidden = !p && !flow; $('remove').hidden = !!onward || !flow;
-  $('undo').hidden = !onward; $('undo').disabled = !onward?.length; $('continue').setAttribute('aria-pressed', !!onward);
+  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('done').hidden = !p && !flow; 
+  $('undo').hidden = !onward; $('undo').disabled = !onward?.length;
   $('open-list').disabled = drawing || !any; $('open-list').setAttribute('aria-expanded', listing);
   $('draw').hidden = !!p || !!flow; $('draw').textContent = drawing ? 'Cancel' : 'Draw flow';
-  [$('title').textContent, $('hint').textContent] = onward ? [tooFar ? 'Start nearer the ring' : tooShort ? 'Draw a longer line' : 'Draw on from the ring', 'Drag beside it to turn']
+  [$('title').textContent, $('hint').textContent] = onward ? [tooFar ? 'Start nearer the circle' : tooShort ? 'Draw a longer line' : 'Go on from the circle', 'Drag beside it to turn']
     : drawing ? [tooShort ? 'Draw a longer line' : 'Draw on the body', 'Drag beside it to turn']
-    : p && dial ? [DIALS[dial].name, DIALS[dial].text(p)] : p?.chakra ? [p.chakra.name, `${tap} beside it when done`] : p ? ['Your point', `${tap} the body to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
+    : dial ? [DIALS[dial].name, DIALS[dial].text(chosen())] : p?.chakra ? [p.chakra.name, `${tap} beside it when done`] : p ? ['Your point', `${tap} the body to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
     : [any ? [...count(placed().length, 'point'), ...count(drawn().length, 'flow')].join(', ') : 'Nothing placed yet', listing ? 'Choose one' : any ? `${tap} the body to add` : `${tap} to place a point`];
 }
 // ---------- The list of everything placed ----------
@@ -773,14 +758,15 @@ $('placements').addEventListener('click', e => { const item = rows[e.target.clos
 $('placements').addEventListener('pointerover', e => { if (e.pointerType === 'mouse') hovered = rows[e.target.closest('button')?.dataset.row] ?? null; });
 $('placements').addEventListener('pointerleave', () => { hovered = null; });
 
-$('done').addEventListener('click', () => { if (onward) draw(false); else current = flow = null; paint(); });
+$('done').addEventListener('click', () => { if (onward) { flow.hold = 1; draw(false); } else current = flow = null; paint(); });
 function removeSelected() { (current ?? flow).gone = true; current = flow = null; savePoints(); saveFlows(); paint(); }
-$('remove').addEventListener('click', removeSelected);
 
-// ---------- The ring of controls around the selected point ----------
-// Pressing an icon turns the ring into a curved slider, or into the effects to choose from. The point stays in the middle, so a finger never covers it.
+// ---------- The ring of controls around the selected point or flow ----------
+// Pressing an icon turns the ring into a curved slider, or into the effects or colors to choose from. The point stays in the middle, so a finger never covers it.
 const DIALS = {
   effect: { name: 'Effect', text: p => EFFECTS[p.type].name },
+  color: { name: 'Flow color', text: f => COLORS.find(([, hex]) => hex === f.color)?.[0] ?? 'Your own' },
+  amount: { name: 'Flow intensity', min: 0, max: 100, step: 1, get: f => f.amount, set: (f, v) => { f.amount = v; }, text: f => `${f.amount}%` },
   size: { name: 'Point size', min: 0, max: 100, step: 1, get: p => sizeSlider(p.size), set: (p, v) => { p.size = sizeAt(v); resize(p); }, text: p => `${Math.round(p.size * 8)} cm` },
   strength: { name: 'Point strength', ...STRENGTH, step: 1, get: p => p.strength, set: (p, v) => { p.strength = v; }, text: p => `${p.strength}%` },
   heat: { name: 'Temperature', ...HEAT, step: 1, get: p => p.heat, set: (p, v) => { p.heat = v; remember(p); tune(p); }, text: p => heatName(p.heat) },
@@ -790,20 +776,21 @@ const DIALS = {
 };
 const remember = p => { if (!p.chakra) latest = { type: p.type, heat: p.heat }; };
 const ICON = 22, GAP = 48, QUARTER = Math.PI / 2;   // half an icon and the least distance between two, in pixels
-const ring = $('ring'), icons = [...ring.querySelectorAll('button')], here = new THREE.Vector2(-1, -1), spot = new THREE.Vector3();
+$('own-color').insertAdjacentHTML('beforebegin', COLORS.map(([name, hex]) => `<button data-color="${hex}" aria-label="${name}" title="${name}" style="--k:${hex}"><i></i></button>`).join(''));
+const ring = $('ring'), icons = [...ring.querySelectorAll('button, label')], here = new THREE.Vector2(-1, -1), spot = new THREE.Vector3();
 let ringOf = null, rest = 0, arc = { from: 0, to: 1, radius: 72 };
-// Where the point is on the screen. If it is outside the picture, the ring stays at the nearest edge.
+// Where the point is on the screen, or the place where the flow was tapped. If it is outside the picture, the ring stays at the nearest edge.
 function onScreen(p, to) {
-  const box = view.getBoundingClientRect(); camera.updateMatrixWorld(); figure.localToWorld(spot.copy(p.u.spotAt.value)).project(camera);
+  const box = view.getBoundingClientRect(); camera.updateMatrixWorld(); figure.localToWorld(spot.copy(p.spots ? p.path[Math.round(p.hold * (KNOTS - 1))] : p.u.spotAt.value)).project(camera);
   const within = (v, size) => Math.min(size - 12, Math.max(12, v));
   return to.set(box.left + within((spot.x + 1) / 2 * box.width, box.width), box.top + within((1 - spot.y) / 2 * box.height, box.height));
 }
 const touches = (rect, x, y) => Math.hypot(x - Math.min(rect.right, Math.max(rect.left, x)), y - Math.min(rect.bottom, Math.max(rect.top, y))) < ICON + 2;
 // The part of a circle around the point that is on the screen and clear of the other buttons. Near an edge it is a fan that
 // opens to the free side, in a wider circle if needed, so the icons never cover the point.
-function freeArc(x, y) {
+function freeArc(x, y, n) {
   const aside = $('point').parentElement, below = aside.getBoundingClientRect().top >= view.getBoundingClientRect().bottom - 1;
-  const taken = [$('views'), below && !current.chakra ? $('point') : aside].map(e => e.getBoundingClientRect()), N = 120, turn = 2 * Math.PI / N;
+  const taken = [$('views'), below && alone() ? $('point') : aside].map(e => e.getBoundingClientRect()), N = 120, turn = 2 * Math.PI / N;
   let best = null;
   for (const radius of [72, 84, 98, 114, 130, 144]) {
     const free = Array.from({ length: N }, (_, i) => { const a = x + radius * Math.cos(i * turn), b = y + radius * Math.sin(i * turn);
@@ -811,7 +798,7 @@ function freeArc(x, y) {
     if (free.every(Boolean)) return { radius, whole: true };
     let from = 0, most = 0;
     for (let i = 0, run = 0; i < 2 * N; i++) { run = free[i % N] ? run + 1 : 0; if (run > most) { most = run; from = i - run + 1; } }
-    const room = Math.max(0, most - 1) * turn, short = 5 * 2 * Math.asin(GAP / 2 / radius) - room;   // room for all six icons
+    const room = Math.max(0, most - 1) * turn, short = (n - 1) * 2 * Math.asin(GAP / 2 / radius) - room;   // room for all icons
     if (!best || short < best.short) best = { radius, from: from * turn, to: from * turn + room, short };
     if (short <= 0) break;
   }
@@ -822,9 +809,9 @@ const line = (from, to, radius) => { const at = a => `${(radius * Math.cos(a)).t
   return `M${at(from)}A${radius} ${radius} 0 0 1 ${at(mid)}A${radius} ${radius} 0 0 1 ${at(to)}`; };
 // Along an arc that a clockwise turn would follow downwards or to the left, things run the other way.
 const backwards = middle => -Math.sin(middle) - Math.cos(middle) < -1e-6;
-const sliding = () => dial && dial !== 'effect';
+const sliding = () => dial && !!DIALS[dial].get;
 function layRing() {
-  const { radius, whole, from, to } = freeArc(here.x, here.y), shown = icons.filter(b => !b.hidden), n = shown.length;
+  const shown = icons.filter(b => !b.hidden), n = shown.length, { radius, whole, from, to } = freeArc(here.x, here.y, Math.max(6, n));   // at least six, so that the ring keeps its size
   if (sliding()) {
     // the slider, and beside it the button that leads back
     const space = 2 * Math.asin(GAP / 2 / radius);
@@ -840,40 +827,51 @@ function layRing() {
   laid = true;
 }
 function drawDial() {
-  const { min, max, get } = DIALS[dial], t = (get(current) - min) / (max - min), { from, to, radius, flip } = arc, at = t => flip ? to + (from - to) * t : from + (to - from) * t;
+  const { min, max, get } = DIALS[dial], t = (get(chosen()) - min) / (max - min), { from, to, radius, flip } = arc, at = t => flip ? to + (from - to) * t : from + (to - from) * t;
   const piece = (a, b, color) => `<path d="${line(Math.min(at(a), at(b)), Math.max(at(a), at(b)), radius)}" style="stroke:${color}"/>`, parts = 32;
   $('track').innerHTML = dial === 'heat' ? Array.from({ length: parts }, (_, i) => piece(i / parts, Math.min(1, (i + 1.15) / parts), css(heatTint((i + .5) / parts * 2 - 1)))).join('')
-    : piece(0, 1, '#40524e') + (t > 0 ? piece(0, t, PRESSURE) : '');
+    : piece(0, 1, '#40524e') + (t > 0 ? piece(0, t, flow ? css(asLight(flow.color)) : PRESSURE) : '');
   $('thumb').setAttribute('cx', radius * Math.cos(at(t))); $('thumb').setAttribute('cy', radius * Math.sin(at(t)));
 }
 function paintRing() {
-  if (ringOf !== current) { dial = null; ringOf = current; }
-  laid = false; if (!current) return;
-  const p = current, slider = sliding(), { pulses } = EFFECTS[p.type], first = $('kind').firstChild;
-  first.className = p.type; first.style.setProperty('--k', css(p.u.spotTint.value)); $('kind').setAttribute('aria-label', `Effect: ${EFFECTS[p.type].name}`); $('kind').title = 'Effect';
-  const fits = { strength: p.type !== 'temperature', heat: p.type === 'temperature', beat: !!pulses, duty: !!(pulses && p.beat), speed: !pulses };
-  for (const b of icons) { const { dial: d, effect } = b.dataset;
-    b.hidden = effect ? dial !== 'effect' : b.id === 'dial-done' ? !dial : !!dial || !(fits[d] ?? true) || b.id === 'ring-remove' && !!p.chakra;
-    if (effect) { b.setAttribute('aria-pressed', effect === p.type); if (effect !== 'temperature') b.firstChild.style.setProperty('--k', p.chakra?.color ?? EFFECTS[effect].color); } }
+  const p = chosen(); if (ringOf !== p) { dial = null; ringOf = p; }
+  laid = false; if (!p) return;
+  const slider = sliding();
+  if (flow) {
+    const shown = dial === 'color' ? ['own-color', 'dial-done'] : dial ? ['dial-done'] : ['flow-color', 'amount', 'speed', 'reverse', 'continue', 'ring-remove'];
+    for (const b of icons) { const { color } = b.dataset; b.hidden = color ? dial !== 'color' : !shown.includes(b.id || b.dataset.dial); if (color) b.setAttribute('aria-pressed', color === flow.color); }
+    $('flow-color').firstChild.style.setProperty('--k', css(asLight(flow.color))); $('color').value = flow.color; $('own-color').classList.toggle('on', !COLORS.some(([, hex]) => hex === flow.color));
+  } else paintIcons(p);
   for (const id of ['track', 'grab', 'thumb']) $(id).style.display = slider ? '' : 'none';
   $('guide').style.display = slider ? 'none' : ''; $('dial').hidden = !slider; if (!slider) return;
   const { name, min, max, step, get, text } = DIALS[dial]; Object.assign($('dial'), { min, max, step }); $('dial').value = get(p);
   $('dial').setAttribute('aria-label', name); $('dial').setAttribute('aria-valuetext', text(p));
 }
-// The ring steps aside while the figure turns, and comes back once the point holds still.
+// The icons of a point or chakra.
+const forFlow = b => !!b.dataset.color || ['flow-color', 'own-color', 'reverse', 'continue'].includes(b.id) || b.dataset.dial === 'amount';
+function paintIcons(p) {
+  const { pulses } = EFFECTS[p.type], first = $('kind').firstChild;
+  first.className = p.type; first.style.setProperty('--k', css(p.u.spotTint.value)); $('kind').setAttribute('aria-label', `Effect: ${EFFECTS[p.type].name}`); $('kind').title = 'Effect';
+  const fits = { strength: p.type !== 'temperature', heat: p.type === 'temperature', beat: !!pulses, duty: !!(pulses && p.beat), speed: !pulses };
+  for (const b of icons) { const { dial: d, effect } = b.dataset;
+    b.hidden = forFlow(b) || (effect ? dial !== 'effect' : b.id === 'dial-done' ? !dial : !!dial || !(fits[d] ?? true) || b.id === 'ring-remove' && !!p.chakra);
+    if (effect) { b.setAttribute('aria-pressed', effect === p.type); if (effect !== 'temperature') b.firstChild.style.setProperty('--k', p.chakra?.color ?? EFFECTS[effect].color); } }
+}
+// The ring steps aside while the figure turns, and comes back once its place holds still. It is away while a flow is drawn on.
 function stepRing(dt) {
-  const free = current && !listing && !test && nextPose === pose;
-  if (free) { const { x, y } = here; onScreen(current, here); rest = Math.hypot(here.x - x, here.y - y) > .3 ? 0 : rest + dt; ring.style.transform = `translate(${here.x}px,${here.y}px)`; if (!rest) laid = false; }
+  const free = chosen() && !drawing && !listing && !test && nextPose === pose;
+  if (free) { const { x, y } = here; onScreen(chosen(), here); rest = Math.hypot(here.x - x, here.y - y) > .3 ? 0 : rest + dt; ring.style.transform = `translate(${here.x}px,${here.y}px)`; if (!rest) laid = false; }
   const on = free && (rest > .1 || held !== null); if (on && !laid) layRing();
   ring.classList.toggle('on', !!on); if (!on) $('fps').classList.remove('under');
 }
-ring.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
+ring.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !chosen() || b.id === 'reverse' || b.id === 'continue') return;   // those two are heard where flows are drawn
   if (b.id === 'ring-remove') return removeSelected();
   if (b.dataset.effect) { current.type = b.dataset.effect; remember(current); tune(current); savePoints(); paint(); return; }   // the choice stays open, to try them one by one
+  if (b.dataset.color) return recolor(b.dataset.color);
   const before = dial; dial = b.dataset.dial ?? null; paint();
-  (sliding() ? $('dial') : dial ? icons.find(i => i.dataset.effect === current.type) : icons.find(i => i.dataset.dial === before))?.focus({ preventScroll: true }); });
+  (sliding() ? $('dial') : dial ? icons.find(i => dial === 'color' ? i.dataset.color === flow.color : i.dataset.effect === current.type) : icons.find(i => i.dataset.dial === before))?.focus({ preventScroll: true }); });
 ring.addEventListener('keydown', e => { if (e.key === 'Escape' && dial) $('dial-done').click(); });
-$('dial').addEventListener('input', e => { if (!current || !sliding()) return; DIALS[dial].set(current, +e.target.value); paint(); savePoints(); });
+$('dial').addEventListener('input', e => { if (!chosen() || !sliding()) return; DIALS[dial].set(chosen(), +e.target.value); paint(); if (flow) saveFlows(); else savePoints(); });
 let held = null, heldAt = 0;   // the finger on the slider, and how far along it is
 function drag(e, first) {
   const { from, to, flip } = arc, middle = (from + to) / 2, a = Math.atan2(e.clientY - here.y, e.clientX - here.x) - middle;
@@ -885,7 +883,7 @@ $('grab').addEventListener('pointerdown', e => { if (e.button !== 0 || held !== 
 $('grab').addEventListener('pointermove', e => { if (e.pointerId === held) drag(e); });
 for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) $('grab').addEventListener(end, e => { if (e.pointerId === held) { held = null; ring.classList.remove('held'); } });
 // On a phone the emptied panel looks like part of the stage, so a tap there does what a tap beside the body does.
-$('point').parentElement.addEventListener('click', e => { if (e.target !== e.currentTarget || !current || current.chakra || listing) return; if (dial) dial = null; else current = null; paint(); });
+$('point').parentElement.addEventListener('click', e => { if (e.target !== e.currentTarget || !alone() || drawing || listing) return; if (dial) dial = null; else current = flow = null; paint(); });
 
 // ---------- Speed readout and test ----------
 let frames = 0, since = 0, slowSeconds = 0, test = null;
