@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each pressure or a temperature, still or pulsing, and adjust the selected one with a ring of icons around it. Draw paths in any color for energy to flow along, and pick everything from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch any of the seven chakras on or off, and tap the body to place any number of points. Each chakra and point has an effect: pressure, temperature, petals that open, or rising sparks. A ring of icons around the selected one adjusts it. Draw paths in any color for energy to flow along, and pick everything from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -36,12 +36,14 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #open-list::after{content:"";flex:none;width:8px;height:8px;margin:-4px 4px 0;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}
 #open-list[aria-expanded=true]::after{margin-top:4px;transform:rotate(225deg)}
 #open-list:disabled{cursor:default}#open-list:disabled::after{display:none}
-#placements{height:192px;overflow:auto;display:grid;align-content:start;gap:4px;overscroll-behavior:contain}
+#placements{height:194px;overflow:auto;display:grid;align-content:start;gap:4px;overscroll-behavior:contain}
 #placements button{display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:12px;text-align:left}
 #placements button[aria-pressed=true]{background:var(--on)}
 #placements b{font-weight:500}#placements span{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #placements i{flex:none;width:24px;height:24px;border-radius:50%;background:radial-gradient(var(--k) 20%,#0000 72%)}
 #placements .pressure{background:radial-gradient(var(--k) 24%,#0000 30% 46%,var(--k) 52% 58%,#0000 64%)}
+#placements .opening,#ring .opening{background:repeating-conic-gradient(from -22.5deg,#0000 0 5deg,var(--k) 14deg 31deg,#0000 40deg 45deg);mask:radial-gradient(#000 12%,#0000 16% 22%,#000 27% 60%,#0000 71%)}
+#placements .sparks,#ring .sparks{border-radius:0;background:radial-gradient(circle at 50% 82%,var(--k) 9%,#0000 13%),radial-gradient(circle at 22% 62%,var(--k) 7%,#0000 11%),radial-gradient(circle at 76% 56%,var(--k) 8%,#0000 12%),radial-gradient(circle at 46% 40%,var(--k) 8%,#0000 12%),radial-gradient(circle at 20% 20%,var(--k) 5%,#0000 9%),radial-gradient(circle at 70% 14%,var(--k) 6%,#0000 10%)}
 #placements .flow{height:8px;border-radius:4px;background:linear-gradient(90deg,#0000,var(--k))}
 @media(hover:hover){#placements button:hover{background:var(--on)}#point #open-list:disabled:hover{background:none}}
 #title{display:block;font-weight:500}
@@ -49,7 +51,7 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #point button{padding:0 11px;font-size:15px;flex:none;border-radius:12px}
 @media(hover:hover){#point button:hover{background:#2c403c}}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-#of-flow{height:94px;display:grid;gap:6px}
+#of-flow{height:96px;display:grid;gap:6px}
 #colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
 #colors button,#own-color{height:44px;display:grid;place-items:center;border-radius:12px;position:relative;cursor:pointer}
 #colors i{width:26px;height:26px;border-radius:50%;background:var(--k);outline:2px solid #0000;outline-offset:3px}
@@ -77,8 +79,6 @@ input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:lin
 input::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--c) var(--p,50%),#40524e 0)}
 input::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--ink)}
 input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:var(--ink)}
-#heat::-webkit-slider-runnable-track{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 75%,#ff5a1f)}
-#heat::-moz-range-track{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 75%,#ff5a1f)}
 @media(min-width:860px){
  body{grid-template:minmax(0,1fr)/minmax(0,1fr) 340px}
  aside{padding:28px 24px;gap:18px}.wide{display:block;margin:0;color:var(--soft)}h1{font-size:32px}
@@ -101,14 +101,15 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 #ring:not(.on) button{transform:translate(calc(var(--x)*.7),calc(var(--y)*.7))}
 #ring.held #dial-done{opacity:.25}
 #ring i{width:28px;height:28px;border-radius:50%}
-#ring .pressure{background:radial-gradient(#e9ecf4 26%,#0000 30% 44%,#e9ecf4aa 48% 53%,#0000 57% 63%,#e9ecf466 67%,#0000 72%)}
+#ring .pressure{background:radial-gradient(var(--k) 26%,#0000 30% 44%,var(--k) 48% 52%,#0000 56%)}
+#ring button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
 #ring .temperature{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 72%,#ff5a1f)}
 #dial{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 @media(hover:hover){#ring button:hover{background:var(--on)}}
 @media(prefers-reduced-motion:reduce){#ring,#ring button{transition:none}}
 #fps{transition:opacity .16s}#fps.under{opacity:0;pointer-events:none}
 /* While the ring is there the panel empties but keeps its height, so the body stays where it is. On a phone it blends into the stage. */
-aside.bare :is(#list,#of-kind){visibility:hidden}
+aside.bare #list{visibility:hidden}
 @media(max-width:859px) and (min-height:481px){aside.bare{background:none;position:relative;overflow:visible}
  aside.bare::before{content:"";position:absolute;inset:-48px 0 100%;background:linear-gradient(#0b131200,var(--bg));pointer-events:none}}
 @media(max-width:380px){.name{padding-left:9px;font-size:15px}.sl{grid-template-columns:122px minmax(0,1fr) 40px;gap:6px}}
@@ -125,22 +126,27 @@ aside.bare :is(#list,#of-kind){visibility:hidden}
 </main>
 <aside>
   <h1>Body sensations</h1>
-  <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or a point or flow of your own, to adjust it.</p>
+  <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a chakra, or a point or flow of your own, to adjust it.</p>
   <div id="point"><button id="open-list" aria-expanded="false" aria-controls="placements"><span role="status"><b id="title"></b><span id="hint"></span></span></button><button id="draw">Draw flow</button><button id="undo" hidden>Undo</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
   <div id="placements" role="group" aria-label="Everything placed" hidden></div>
-  <div id="list"></div>
+  <div id="list" role="group" aria-label="Chakras"></div>
   <div id="of-flow" hidden><div id="colors" role="group" aria-label="Flow color"><label id="own-color" title="Any color"><i></i><input type="color" id="color" aria-label="Any color"></label></div><div class="two"><button id="reverse">Reverse</button><button id="continue" aria-pressed="false">Continue</button></div></div>
-  <div id="of-kind">
+  <div id="levels" hidden>
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>
     <div class="sl"><label for="speed" id="l-speed">Speed</label><input type="range" id="speed" min="0" max="3" step="0.1"><output id="o-speed"></output></div>
   </div>
 </aside>
-<div id="ring" role="group" aria-label="Controls of the selected point">
+<div id="ring" role="group" aria-label="Controls of the selected point or chakra">
   <svg id="arc" viewBox="-180 -180 360 360" aria-hidden="true"><path id="guide"/><g id="track"></g><path id="grab"/><circle id="thumb" r="13"/></svg>
-  <button id="kind"><i></i></button>
+  <button id="kind" data-dial="effect"><i></i></button>
+  <button data-effect="pressure" aria-label="Pressure" title="Pressure"><i class="pressure"></i></button>
+  <button data-effect="temperature" aria-label="Temperature" title="Temperature"><i class="temperature"></i></button>
+  <button data-effect="opening" aria-label="Opening" title="Opening"><i class="opening"></i></button>
+  <button data-effect="sparks" aria-label="Sparks" title="Sparks"><i class="sparks"></i></button>
   <button data-dial="size" aria-label="Size" title="Size"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4 13.5 10.5M10 20H4v-6M4 20l6.5-6.5"/></svg></button>
   <button data-dial="strength" aria-label="Strength" title="Strength"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.300 5.300 7 7M17 17l1.700 1.700M5.300 18.700 7 17M17 7l1.700-1.700"/></svg></button>
   <button data-dial="heat" aria-label="Temperature" title="Temperature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 13.800V5a2.5 2.5 0 0 0-5 0v8.800a4.5 4.5 0 1 0 5 0Z"/><path d="M12 9v8"/><circle cx="12" cy="17.5" r="1.300" fill="currentColor"/></svg></button>
+  <button data-dial="speed" aria-label="Speed" title="Speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 17.5a8.500 8.500 0 1 1 15 0M12 13.500l4-4.500"/><circle cx="12" cy="13.500" r="1.300" fill="currentColor"/></svg></button>
   <button data-dial="beat" aria-label="Pulse" title="Pulse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12.5H7l2.5-7 4.5 13 2.5-6h5"/></svg></button>
   <button data-dial="duty" aria-label="Duty cycle" title="Duty cycle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 17.5H6v-11h5v11h6v-11h4.5"/></svg></button>
   <button id="ring-remove" aria-label="Remove" title="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.400L17.5 7M10.5 10.5v5.5M13.5 10.5v5.5"/></svg></button>
