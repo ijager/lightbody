@@ -367,8 +367,13 @@ const marker = mark(EDGE), ends = [mark(0), mark(0)];   // a selected flow has a
 
 // ---------- Flows drawn by touch ----------
 // A flow is a line of places on the skin, in the order they were drawn, so it follows the body in every pose.
-// The energy runs in that order. It uses the gold of the spine, because it is the same kind of sensation.
-const FLOW = { color: kind.spine.color, amount: 70, speed: 1, pace: .24, gap: .42, depth: .012, shortest: .05 };   // pace in metres a second, gap between two waves in metres
+// The energy runs in that order. It starts in the gold of the spine, because it is the same kind of sensation.
+const FLOW = { color: '#ffc46b', amount: 70, speed: 1, pace: .24, gap: .42, depth: .012, shortest: .05 };   // pace in metres a second, gap between two waves in metres
+const COLORS = [['Red', '#ff5f5f'], ['Orange', '#ff9a4d'], ['Gold', FLOW.color], ['Green', '#6fe3a1'], ['Blue', '#63b4ff'], ['Violet', '#b48cff'], ['White', '#e9ecf4']];
+const isColor = c => /^#[0-9a-f]{6}$/i.test(c);
+// Flows are made of light, so a dark colour is shown as the bright version of it. Black would be invisible.
+const asLight = hex => { const c = vec(hex), most = Math.max(c.x, c.y, c.z); return most < .02 ? c.set(.8, .8, .8) : c.multiplyScalar(Math.max(1, .85 / most)); };
+const css = c => `rgb(${c.toArray().map(v => Math.round(v * 255)).join(' ')})`;
 const KNOTS = 64, flows = [];
 let flow = null, drawing = false;   // the selected flow, and whether the next stroke on the body draws one
 const FLOWING = `uniform vec3 path[${KNOTS}], cE; uniform float len, run, turns, power;
@@ -428,10 +433,10 @@ function pathIn(spots, which, to) {
   return evenly(line, KNOTS, to);
 }
 function route(f) { if (f.spots.length > 1) { pathIn(f.spots, pose, f.path); f.u.len.value = lengthOf(f.path); } }
-function addFlow(spots, { amount = FLOW.amount, speed = FLOW.speed } = {}) {
-  const f = { ...dressFlow(), spots, amount, speed, level: 0, lit: 0, gone: false }; f.u.run.value = FLOW.gap * .3; route(f); flows.push(f); return f; }
+function addFlow(spots, { amount = FLOW.amount, speed = FLOW.speed, color = FLOW.color } = {}) {
+  const f = { ...dressFlow(), spots, amount, speed, color, level: 0, lit: 0, gone: false }; f.u.run.value = FLOW.gap * .3; f.u.cE.value.copy(asLight(color)); route(f); flows.push(f); return f; }
 const drawn = () => flows.filter(f => !f.gone && f !== stroke?.flow);
-function saveFlows() { try { localStorage.setItem(KEY + '-flows', JSON.stringify(drawn().map(({ spots, amount, speed }) => ({ amount, speed,
+function saveFlows() { try { localStorage.setItem(KEY + '-flows', JSON.stringify(drawn().map(({ spots, amount, speed, color }) => ({ amount, speed, color,
   spots: spots.map(s => [s.triangle, ...s.weights.map(w => +w.toFixed(3))]) })))); } catch {} }
 function stepFlows(dt) {
   for (const f of [...flows]) {
@@ -461,7 +466,7 @@ try {
   const isSpot = s => Array.isArray(s) && s.length === 4 && Number.isInteger(s[0]) && s[0] >= 0 && s[0] < T.length / 3 && s.every(Number.isFinite);
   const within = (v, max, normal) => Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : normal;
   for (const f of JSON.parse(localStorage.getItem(KEY + '-flows')) ?? []) if (Array.isArray(f?.spots) && f.spots.length > 1 && f.spots.every(isSpot))
-    addFlow(f.spots.map(([triangle, ...weights]) => ({ triangle, weights })), { amount: within(f.amount, 100, FLOW.amount), speed: within(f.speed, 3, FLOW.speed) });
+    addFlow(f.spots.map(([triangle, ...weights]) => ({ triangle, weights })), { amount: within(f.amount, 100, FLOW.amount), speed: within(f.speed, 3, FLOW.speed), color: isColor(f.color) ? f.color : FLOW.color });
 } catch {}
 let close = false, closeTo = null, angle = .42, move = null;
 const wholeDistance = () => { const t = Math.tan(camera.fov * Math.PI / 360); return nextPose === 'sit' ? Math.max(TOP.sit * .74 / t, .60 / t / camera.aspect) : Math.max(H * .60 / t, .40 / t / camera.aspect); };
@@ -508,8 +513,8 @@ function paint() {
   const own = !!current, k = flow ?? kind[selected];
   paintPoint();
   $('of-kind').hidden = own; $('list').hidden = own || !!flow; $('of-point').hidden = $('types').hidden = !own; $('of-flow').hidden = !flow;
-  view.classList.toggle('drawing', drawing);
-  document.documentElement.style.setProperty('--c', own ? PRESSURE : flow ? FLOW.color : k.color);
+  view.classList.toggle('drawing', drawing); if (flow) paintColor();
+  document.documentElement.style.setProperty('--c', own ? PRESSURE : flow ? css(asLight(flow.color)) : k.color);
   $('pose').textContent = nextPose === 'sit' ? 'Stand' : 'Sit'; $('v-close').textContent = close ? 'Whole' : 'Closer'; $('play').textContent = playing ? 'Pause' : 'Play';
   if (own) return;
   const name = flow ? 'Flow' : k.name; $('l-amount').textContent = `${name} intensity`; $('l-speed').textContent = `${name} speed`;
@@ -588,7 +593,7 @@ function hover(e) {
 
 // ---------- Drawing a flow ----------
 // After pressing Draw flow, one stroke on the body draws. A drag that starts beside the body, or two fingers, still turn it.
-let stroke = null, tooShort = false;
+let stroke = null, tooShort = false, lastColor = FLOW.color;   // a new flow starts in the last colour chosen
 function draw(on) { if (!on) dropStroke(); drawing = on; tooShort = false; controls.enableRotate = true; controls.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN; }
 function dropStroke() { if (!stroke) return; stroke.flow.gone = true; stroke = null; }
 // The next place must be close by over the skin, so that a stroke along an arm does not jump to the hip behind it.
@@ -613,7 +618,7 @@ view.parentElement.addEventListener('pointerdown', e => {
   if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || nextPose !== pose || test) return;
   const slack = e.pointerType === 'mouse' ? 4 : 12, found = skinUnder(e.clientX, e.clientY, slack); if (!found) return;
   dropStroke(); controls.enableRotate = false; move = null;
-  stroke = { id: e.pointerId, x: e.clientX, y: e.clientY, slack, flow: addFlow([found]) };
+  stroke = { id: e.pointerId, x: e.clientX, y: e.clientY, slack, flow: addFlow([found], { color: lastColor }) };
 }, true);
 view.addEventListener('pointermove', e => { if (stroke?.id === e.pointerId) extend(e.clientX, e.clientY, stroke.slack); });
 view.addEventListener('pointerup', e => { if (stroke?.id !== e.pointerId) return;
@@ -624,6 +629,16 @@ view.addEventListener('pointerup', e => { if (stroke?.id !== e.pointerId) return
 view.addEventListener('pointercancel', e => { if (stroke?.id === e.pointerId) { dropStroke(); controls.enableRotate = true; } });
 $('draw').addEventListener('click', () => { current = flow = null; draw(!drawing); paint(); });
 $('reverse').addEventListener('click', () => { if (!flow) return; flow.spots.reverse(); route(flow); saveFlows(); });
+
+$('colors').innerHTML = COLORS.map(([name, hex]) => `<button data-color="${hex}" aria-label="${name}" title="${name}" style="--k:${hex}"><i></i></button>`).join('') + $('colors').innerHTML;
+function paintColor() {
+  let listed = false;
+  for (const b of $('colors').querySelectorAll('button')) { const on = b.dataset.color === flow.color; listed ||= on; b.setAttribute('aria-pressed', on); }
+  $('own-color').classList.toggle('on', !listed); $('color').value = flow.color;
+}
+function recolor(hex) { if (!flow) return; flow.color = lastColor = hex; flow.u.cE.value.copy(asLight(hex)); paint(); saveFlows(); }
+$('colors').addEventListener('click', e => { const b = e.target.closest('button'); if (b) recolor(b.dataset.color); });
+$('color').addEventListener('input', e => recolor(e.target.value.toLowerCase()));
 
 const fingers = new Set(); let press = null;
 view.addEventListener('pointerdown', e => {
