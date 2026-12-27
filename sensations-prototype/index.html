@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each showing pressure or a temperature from cold to hot, and draw paths for energy to flow along. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each showing pressure or a temperature from cold to hot, draw paths in any color for energy to flow along, and pick them from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -32,7 +32,18 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 [hidden]{display:none!important}
 #point{display:flex;align-items:center;gap:0;min-height:48px;border-radius:12px}
 #point.sel{background:var(--on)}
-#point p{flex:1;margin:0;padding:3px 0 3px 12px;line-height:1.25}
+#point #open-list{flex:1;display:flex;align-items:center;gap:10px;padding:3px 8px 3px 12px;line-height:1.25;text-align:left;font-size:16px}
+#open-list::after{content:"";flex:none;width:8px;height:8px;margin:-4px 4px 0;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}
+#open-list[aria-expanded=true]::after{margin-top:4px;transform:rotate(225deg)}
+#open-list:disabled{cursor:default}#open-list:disabled::after{display:none}
+#placements{height:192px;overflow:auto;display:grid;align-content:start;gap:4px;overscroll-behavior:contain}
+#placements button{display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:12px;text-align:left}
+#placements button[aria-pressed=true]{background:var(--on)}
+#placements b{font-weight:500}#placements span{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#placements i{flex:none;width:24px;height:24px;border-radius:50%;background:radial-gradient(var(--k) 20%,#0000 72%)}
+#placements .pressure{background:radial-gradient(var(--k) 24%,#0000 30% 46%,var(--k) 52% 58%,#0000 64%)}
+#placements .flow{height:8px;border-radius:4px;background:linear-gradient(90deg,#0000,var(--k))}
+@media(hover:hover){#placements button:hover{background:var(--on)}#point #open-list:disabled:hover{background:none}}
 #title{display:block;font-weight:500}
 #hint{color:var(--soft);font-size:14px}
 #point button{padding:0 11px;font-size:15px;flex:none;border-radius:12px}
@@ -44,7 +55,14 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #types i{width:38px;height:38px;border-radius:50%}
 #type-pressure i{background:radial-gradient(#e9ecf4 26%,#0000 30% 44%,#e9ecf4aa 48% 53%,#0000 57% 63%,#e9ecf466 67%,#0000 72%)}
 #type-temperature i{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 72%,#ff5a1f)}
-#of-flow{height:94px;display:grid;align-items:center}
+#of-flow{height:94px;display:grid;gap:6px}
+#colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
+#colors button,#own-color{height:44px;display:grid;place-items:center;border-radius:12px;position:relative;cursor:pointer}
+#colors i{width:26px;height:26px;border-radius:50%;background:var(--k);outline:2px solid #0000;outline-offset:3px}
+#colors [aria-pressed=true] i,#own-color.on i{outline-color:var(--ink)}
+#own-color i{background:conic-gradient(#ff5f5f,#ffd24d,#6fe36f,#4dd9e6,#6d7dff,#f06bdc,#ff5f5f)}
+#own-color input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#own-color:has(:focus-visible){outline:2px solid var(--ink)}
 #reverse{background:var(--on);border-radius:12px;font-weight:500}
 @media(hover:hover){#reverse:hover{background:#2c403c}}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 52px;border-radius:12px;align-items:center}
@@ -68,6 +86,7 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
  body{grid-template:minmax(0,1fr)/minmax(0,1fr) 340px}
  aside{padding:28px 24px;gap:18px}.wide{display:block;margin:0;color:var(--soft)}h1{font-size:32px}
  #list{grid-template-columns:minmax(0,1fr)}
+ #placements{height:auto;max-height:none}
  .sl{grid-template-columns:minmax(0,1fr) 48px}.sl input{grid-column:1/-1;grid-row:2}
 }
 @media(max-width:380px){.name{padding-left:9px;font-size:15px}.sl{grid-template-columns:122px minmax(0,1fr) 40px;gap:6px}}
@@ -85,10 +104,11 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 <aside>
   <h1>Body sensations</h1>
   <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or a point or flow of your own, to adjust it.</p>
-  <div id="point"><p role="status"><b id="title"></b><span id="hint"></span></p><button id="draw">Draw flow</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
+  <div id="point"><button id="open-list" aria-expanded="false" aria-controls="placements"><span role="status"><b id="title"></b><span id="hint"></span></span></button><button id="draw">Draw flow</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
+  <div id="placements" role="group" aria-label="Everything placed" hidden></div>
   <div id="list"></div>
   <div id="types" role="group" aria-label="Kind of point" hidden><button data-type="pressure" id="type-pressure"><i></i>Pressure</button><button data-type="temperature" id="type-temperature"><i></i>Temperature</button></div>
-  <div id="of-flow" hidden><button id="reverse">Reverse direction</button></div>
+  <div id="of-flow" hidden><div id="colors" role="group" aria-label="Flow color"><label id="own-color" title="Any color"><i></i><input type="color" id="color" aria-label="Any color"></label></div><button id="reverse">Reverse direction</button></div>
   <div id="of-kind">
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>
     <div class="sl"><label for="speed" id="l-speed">Speed</label><input type="range" id="speed" min="0" max="3" step="0.1"><output id="o-speed"></output></div>
