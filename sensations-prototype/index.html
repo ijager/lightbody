@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each showing pressure or a temperature from cold to hot, draw paths in any color for energy to flow along, and pick them from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each pressure or a temperature, still or pulsing, draw paths in any color for energy to flow along, and pick them from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -50,9 +50,9 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 @media(hover:hover){#point button:hover{background:#2c403c}}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 #types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-#types button{height:94px;display:grid;place-content:center;justify-items:center;gap:8px;border-radius:12px;font-weight:500}
+#types button{height:50px;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:12px;font-weight:500}
 #types button[aria-pressed=true]{background:var(--on)}
-#types i{width:38px;height:38px;border-radius:50%}
+#types i{flex:none;width:30px;height:30px;border-radius:50%}
 #type-pressure i{background:radial-gradient(#e9ecf4 26%,#0000 30% 44%,#e9ecf4aa 48% 53%,#0000 57% 63%,#e9ecf466 67%,#0000 72%)}
 #type-temperature i{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 72%,#ff5a1f)}
 #of-flow{height:94px;display:grid;gap:6px}
@@ -120,6 +120,7 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
     <div class="sl"><label for="size">Point size</label><input type="range" id="size" min="0" max="100" step="1"><output id="o-size"></output></div>
     <div class="sl" id="row-strength"><label for="strength">Point strength</label><input type="range" id="strength" min="10" max="100" step="1"><output id="o-strength"></output></div>
     <div class="sl" id="row-heat"><label for="heat">Temperature</label><input type="range" id="heat" min="-100" max="100" step="1"><output id="o-heat"></output></div>
+    <div class="sl"><label for="beat">Pulses a minute</label><input type="range" id="beat" min="28" max="160" step="4"><output id="o-beat"></output></div>
   </div>
 </aside>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
