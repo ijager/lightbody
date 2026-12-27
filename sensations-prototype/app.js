@@ -31,7 +31,7 @@ for (const k of KINDS) { k.level = k.on ? k.amount / 100 : 0; k.phase = .62; }
 // A point is pressure or temperature. Pressure is white, because any hue would hint at warm or cold.
 const PRESSURE = '#e9ecf4', COLD = '#4aa3ff', MILD = '#cfd9d6', WARM = '#ffab40', HOT = '#ff5a1f';
 const points = [];
-let current = null;   // the selected point; while there is none, the panel shows the selected sensation
+let current = null;   // the selected point, with the ring of controls around it
 // Size 1 is about 8 cm across. The slider grows it by a steady ratio, from a fingertip to a hand's length.
 const SIZE = { min: .4, max: 3 }, STRENGTH = { min: 10, max: 100, normal: 70 };
 const sizeAt = t => SIZE.min * (SIZE.max / SIZE.min) ** (t / 100), sizeSlider = size => Math.log(size / SIZE.min) / Math.log(SIZE.max / SIZE.min) * 100;
@@ -342,11 +342,14 @@ function hit(t, period, duty) {
   const on = period * duty / 100, short = Math.min(on, period - on), rise = Math.min(.1, short * .5), fall = Math.min(.35, short * .8), end = rise / 2 + on, { smoothstep } = THREE.MathUtils;
   return smoothstep(t, 0, rise) * (1 - smoothstep(t, end - fall / 2, end + fall / 2));
 }
+function heatTint(t) {
+  const [from, to, k] = t < 0 ? [MILD, COLD, Math.min(1, -t * 1.6)] : t < .5 ? [MILD, WARM, t * 2] : [WARM, HOT, t * 2 - 1];
+  return vec(from).lerp(vec(to), k);
+}
 // Colour and shape of a point, from its type and temperature.
 function tune(p) {
   const t = p.heat / 100, press = p.type === 'pressure';
-  const [from, to, k] = t < 0 ? [MILD, COLD, Math.min(1, -t * 1.6)] : t < .5 ? [MILD, WARM, t * 2] : [WARM, HOT, t * 2 - 1];
-  p.u.spotTint.value.copy(press ? vec(PRESSURE) : vec(from).lerp(vec(to), k)); p.u.spotPress.value = press ? 1 : 0; p.u.spotHeat.value = press ? 0 : t;
+  p.u.spotTint.value.copy(press ? vec(PRESSURE) : heatTint(t)); p.u.spotPress.value = press ? 1 : 0; p.u.spotHeat.value = press ? 0 : t;
   pressed = true;
 }
 // Where a point presses the skin in, and how deep. Kept until it moves or changes size, because a pulsing point needs it in every frame.
@@ -530,7 +533,7 @@ let sharp = Math.min(devicePixelRatio || 1, 2);
 function size() {
   const { clientWidth: w, clientHeight: h } = $('view').parentElement; if (!w || !h) return;
   renderer.setPixelRatio(sharp); renderer.setSize(w, h, false);
-  const whole = camera.aspect; camera.aspect = w / h; camera.updateProjectionMatrix();
+  const whole = camera.aspect; camera.aspect = w / h; camera.updateProjectionMatrix(); laid = false;
   U.sharp.value = sharp; U.scale.value = h * sharp / Math.tan(camera.fov * Math.PI / 360) / 1.0;
   if (Math.abs(whole - camera.aspect) > .001 && !close) look(true);
 }
@@ -543,11 +546,12 @@ function paint() {
   for (const row of document.querySelectorAll('.row')) { const k = kind[row.dataset.id];
     const on = !current && !flow && k.id === selected; row.classList.toggle('sel', on); row.children[0].setAttribute('aria-pressed', on); row.children[1].setAttribute('aria-checked', k.on); }
   const own = !!current, k = flow ?? kind[selected];
-  paintPoint();
-  $('of-kind').hidden = own; $('list').hidden = own || !!flow; $('of-point').hidden = $('types').hidden = !own; $('of-flow').hidden = !flow;
+  paintPoint(); paintRing();
+  $('of-kind').hidden = false; $('list').hidden = !!flow; $('of-flow').hidden = !flow;
   view.classList.toggle('drawing', drawing); if (flow) paintColor();
   listing &&= !drawing && placed().length + drawn().length > 0; $('placements').hidden = !listing; if (listing) paintList();
-  for (const id of ['of-kind', 'list', 'of-point', 'types', 'of-flow']) $(id).hidden ||= listing;
+  for (const id of ['of-kind', 'list', 'of-flow']) $(id).hidden ||= listing;
+  $('point').parentElement.classList.toggle('bare', own && !listing);
   document.documentElement.style.setProperty('--c', own ? PRESSURE : flow ? css(asLight(flow.color)) : k.color);
   $('pose').textContent = nextPose === 'sit' ? 'Stand' : 'Sit'; $('v-close').textContent = close ? 'Whole' : 'Closer'; $('play').textContent = playing ? 'Pause' : 'Play';
   if (own || listing) return;
@@ -710,37 +714,26 @@ view.addEventListener('pointerleave', () => hover());
 view.addEventListener('pointerup', e => { travelled(e); fingers.delete(e.pointerId);
   if (press?.id === e.pointerId) {
     if (press.point) { current = press.point; flow = null; }
+    else if (dial) dial = null;   // the first tap elsewhere only leaves the slider, so that a miss does not move the point
     else if (press.flow) { flow = press.flow; current = null; }
     else if (!press.found || flow) current = flow = null;
     else { if (current) place(current, press.found); else current = addPoint(press.found, latest); savePoints(); }
     hovered = null; listing = false; view.classList.remove('pick'); paint(); }
   press = null; });
 view.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); press = null; });
+let dial = null, laid = false;   // the setting that the ring shows as a slider, and whether the ring is in place
 let latest = {};   // a new point starts as the same kind of point as the last one changed
 function paintPoint() {
   const fine = matchMedia('(pointer: fine)').matches, tap = fine ? 'Click' : 'Tap', p = current, any = placed().length + drawn().length;
   const count = (n, one) => n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [];
-  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('done').hidden = !p && !flow; $('remove').hidden = !!onward || !p && !flow;
+  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('done').hidden = !p && !flow; $('remove').hidden = !!onward || !flow;
   $('undo').hidden = !onward; $('undo').disabled = !onward?.length; $('continue').setAttribute('aria-pressed', !!onward);
   $('open-list').disabled = drawing || !any; $('open-list').setAttribute('aria-expanded', listing);
   $('draw').hidden = !!p || !!flow; $('draw').textContent = drawing ? 'Cancel' : 'Draw flow';
   [$('title').textContent, $('hint').textContent] = onward ? [tooFar ? 'Start nearer the ring' : tooShort ? 'Draw a longer line' : 'Draw on from the ring', 'Drag beside it to turn']
     : drawing ? [tooShort ? 'Draw a longer line' : 'Draw on the body', 'Drag beside it to turn']
-    : p ? ['Your point', `${tap} the body to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
+    : p && dial ? [DIALS[dial].name, DIALS[dial].text(p)] : p ? ['Your point', `${tap} the body to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
     : [any ? [...count(placed().length, 'point'), ...count(drawn().length, 'flow')].join(', ') : 'Nothing placed yet', listing ? 'Choose one' : any ? `${tap} the body to add` : `${tap} to place a point`];
-  if (!p) return;
-  for (const b of $('types').children) b.setAttribute('aria-pressed', b.dataset.type === p.type);
-  const press = p.type === 'pressure'; $('row-strength').hidden = !press; $('row-heat').hidden = press;
-  $('heat').value = p.heat; $('o-heat').textContent = heatName(p.heat);
-  $('heat').setAttribute('aria-valuetext', $('o-heat').textContent);
-  const pace = p.beat || BEAT.still; $('beat').value = pace; $('beat').style.setProperty('--p', `${(pace - BEAT.still) / (BEAT.max - BEAT.still) * 100}%`);
-  $('o-beat').textContent = p.beat || 'Still'; $('beat').setAttribute('aria-valuetext', p.beat ? `${p.beat} a minute` : 'Still');
-  $('duty').disabled = !p.beat; $('duty').value = p.duty; $('duty').style.setProperty('--p', `${(p.duty - DUTY.min) / (DUTY.max - DUTY.min) * 100}%`); $('o-duty').textContent = `${p.duty}%`;
-  const t = sizeSlider(p.size), { min, max } = STRENGTH;
-  $('size').value = t; $('size').style.setProperty('--p', `${t}%`);
-  $('strength').value = p.strength; $('strength').style.setProperty('--p', `${(p.strength - min) / (max - min) * 100}%`);
-  $('o-size').textContent = `${Math.round(p.size * 8)} cm`; $('o-strength').textContent = `${p.strength}%`;
-  $('size').setAttribute('aria-valuetext', $('o-size').textContent);
 }
 // ---------- The list of everything placed ----------
 let listing = false;
@@ -789,15 +782,111 @@ $('placements').addEventListener('pointerover', e => { if (e.pointerType === 'mo
 $('placements').addEventListener('pointerleave', () => { hovered = null; });
 
 $('done').addEventListener('click', () => { if (onward) draw(false); else current = flow = null; paint(); });
-$('size').addEventListener('input', e => { if (!current) return; current.size = sizeAt(+e.target.value); resize(current); paint(); savePoints(); });
-$('types').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
-  current.type = b.dataset.type; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
-$('heat').addEventListener('input', e => { if (!current) return; current.heat = +e.target.value; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
-$('beat').addEventListener('input', e => { if (!current) return; const pace = +e.target.value; if (!current.beat) current.since = 0;
-  current.beat = pace < BEAT.min ? 0 : pace; paint(); savePoints(); });
-$('duty').addEventListener('input', e => { if (!current) return; current.duty = +e.target.value; paint(); savePoints(); });
-$('strength').addEventListener('input', e => { if (!current) return; current.strength = +e.target.value; paint(); savePoints(); });
-$('remove').addEventListener('click', () => { (current ?? flow).gone = true; current = flow = null; savePoints(); saveFlows(); paint(); });
+function removeSelected() { (current ?? flow).gone = true; current = flow = null; savePoints(); saveFlows(); paint(); }
+$('remove').addEventListener('click', removeSelected);
+
+// ---------- The ring of controls around the selected point ----------
+// Pressing an icon turns the ring into a curved slider. The point stays in the middle, so a finger never covers it.
+const DIALS = {
+  size: { name: 'Point size', min: 0, max: 100, step: 1, get: p => sizeSlider(p.size), set: (p, v) => { p.size = sizeAt(v); resize(p); }, text: p => `${Math.round(p.size * 8)} cm` },
+  strength: { name: 'Point strength', ...STRENGTH, step: 1, get: p => p.strength, set: (p, v) => { p.strength = v; }, text: p => `${p.strength}%` },
+  heat: { name: 'Temperature', ...HEAT, step: 1, get: p => p.heat, set: (p, v) => { p.heat = v; latest = { type: p.type, heat: v }; tune(p); }, text: p => heatName(p.heat) },
+  beat: { name: 'Pulses a minute', min: BEAT.still, max: BEAT.max, step: 4, get: p => p.beat || BEAT.still, set: (p, v) => { if (!p.beat) p.since = 0; p.beat = v < BEAT.min ? 0 : v; }, text: p => p.beat ? `${p.beat}` : 'Still' },
+  duty: { name: 'Duty cycle', ...DUTY, step: 5, get: p => p.duty, set: (p, v) => { p.duty = v; }, text: p => `${p.duty}%` },
+};
+const ICON = 22, GAP = 48, QUARTER = Math.PI / 2;   // half an icon and the least distance between two, in pixels
+const ring = $('ring'), icons = [...ring.querySelectorAll('button:not(#dial-done)')], here = new THREE.Vector2(-1, -1), spot = new THREE.Vector3();
+let ringOf = null, rest = 0, arc = { from: 0, to: 1, radius: 72 };
+// Where the point is on the screen. If it is outside the picture, the ring stays at the nearest edge.
+function onScreen(p, to) {
+  const box = view.getBoundingClientRect(); camera.updateMatrixWorld(); figure.localToWorld(spot.copy(p.u.spotAt.value)).project(camera);
+  const within = (v, size) => Math.min(size - 12, Math.max(12, v));
+  return to.set(box.left + within((spot.x + 1) / 2 * box.width, box.width), box.top + within((1 - spot.y) / 2 * box.height, box.height));
+}
+const touches = (rect, x, y) => Math.hypot(x - Math.min(rect.right, Math.max(rect.left, x)), y - Math.min(rect.bottom, Math.max(rect.top, y))) < ICON + 2;
+// The part of a circle around the point that is on the screen and clear of the other buttons. Near an edge it is a fan that
+// opens to the free side, in a wider circle if needed, so the icons never cover the point.
+function freeArc(x, y) {
+  const aside = $('point').parentElement, below = aside.getBoundingClientRect().top >= view.getBoundingClientRect().bottom - 1;
+  const taken = [$('views'), below ? $('point') : aside].map(e => e.getBoundingClientRect()), N = 120, turn = 2 * Math.PI / N;
+  let best = null;
+  for (const radius of [72, 84, 98, 114, 130, 144]) {
+    const free = Array.from({ length: N }, (_, i) => { const a = x + radius * Math.cos(i * turn), b = y + radius * Math.sin(i * turn);
+      return a > ICON + 2 && b > ICON + 2 && a < innerWidth - ICON - 2 && b < innerHeight - ICON - 2 && !taken.some(r => touches(r, a, b)); });
+    if (free.every(Boolean)) return { radius, whole: true };
+    let from = 0, most = 0;
+    for (let i = 0, run = 0; i < 2 * N; i++) { run = free[i % N] ? run + 1 : 0; if (run > most) { most = run; from = i - run + 1; } }
+    const room = Math.max(0, most - 1) * turn, short = 5 * 2 * Math.asin(GAP / 2 / radius) - room;   // room for all six icons
+    if (!best || short < best.short) best = { radius, from: from * turn, to: from * turn + room, short };
+    if (short <= 0) break;
+  }
+  return best.short < .5 ? best : { radius: 72, whole: true };
+}
+const put = (b, angle, radius) => { b.style.setProperty('--x', `${radius * Math.cos(angle)}px`); b.style.setProperty('--y', `${radius * Math.sin(angle)}px`); };
+const line = (from, to, radius) => { const at = a => `${(radius * Math.cos(a)).toFixed(2)} ${(radius * Math.sin(a)).toFixed(2)}`, mid = (from + to) / 2;
+  return `M${at(from)}A${radius} ${radius} 0 0 1 ${at(mid)}A${radius} ${radius} 0 0 1 ${at(to)}`; };
+// Along an arc that a clockwise turn would follow downwards or to the left, things run the other way.
+const backwards = middle => -Math.sin(middle) - Math.cos(middle) < -1e-6;
+function layRing() {
+  const { radius, whole, from, to } = freeArc(here.x, here.y), shown = icons.filter(b => !b.hidden), n = shown.length;
+  if (dial) {
+    // the slider, and beside it the button that leads back
+    const space = 2 * Math.asin(GAP / 2 / radius);
+    if (whole) { arc = { from: -QUARTER - 2.45, to: -QUARTER + 2.45, radius }; put($('dial-done'), QUARTER, radius); }
+    else { const last = Math.sin(to) >= Math.sin(from); arc = { from: from + (last ? 0 : space), to: to - (last ? space : 0), radius }; put($('dial-done'), last ? to : from, radius); }
+    arc.flip = backwards((arc.from + arc.to) / 2); $('grab').setAttribute('d', line(arc.from, arc.to, radius)); drawDial();
+  } else if (whole) shown.forEach((b, i) => put(b, QUARTER + (i + 1) * 2 * Math.PI / n, radius));   // the last one, Remove, is at the bottom
+  else { const middle = (from + to) / 2, apart = Math.min((to - from) / (n - 1), 2 * Math.PI / n) * (backwards(middle) ? -1 : 1);
+    shown.forEach((b, i) => put(b, middle + (i - (n - 1) / 2) * apart, radius)); }
+  $('guide').setAttribute('d', whole ? line(0, 2 * Math.PI, radius) : line(from, to, radius));
+  const box = $('fps').getBoundingClientRect(); $('fps').classList.toggle('under', touches(box, here.x, here.y) || Array.from({ length: 36 }, (_, i) => i / 36 * 2 * Math.PI)
+    .some(a => (whole || (a - from + 4 * Math.PI) % (2 * Math.PI) <= to - from) && touches(box, here.x + radius * Math.cos(a), here.y + radius * Math.sin(a))));
+  laid = true;
+}
+function drawDial() {
+  const { min, max, get } = DIALS[dial], t = (get(current) - min) / (max - min), { from, to, radius, flip } = arc, at = t => flip ? to + (from - to) * t : from + (to - from) * t;
+  const piece = (a, b, color) => `<path d="${line(Math.min(at(a), at(b)), Math.max(at(a), at(b)), radius)}" style="stroke:${color}"/>`, parts = 32;
+  $('track').innerHTML = dial === 'heat' ? Array.from({ length: parts }, (_, i) => piece(i / parts, Math.min(1, (i + 1.15) / parts), css(heatTint((i + .5) / parts * 2 - 1)))).join('')
+    : piece(0, 1, '#40524e') + (t > 0 ? piece(0, t, PRESSURE) : '');
+  $('thumb').setAttribute('cx', radius * Math.cos(at(t))); $('thumb').setAttribute('cy', radius * Math.sin(at(t)));
+}
+function paintRing() {
+  if (ringOf !== current) { dial = null; ringOf = current; }
+  laid = false; if (!current) return;
+  const p = current, press = p.type === 'pressure';
+  $('kind').firstChild.className = p.type; $('kind').setAttribute('aria-label', `${press ? 'Pressure' : 'Temperature'}. Change to ${press ? 'temperature' : 'pressure'}`); $('kind').title = press ? 'Pressure' : 'Temperature';
+  for (const b of icons) b.hidden = !!dial || b.dataset.dial === (press ? 'heat' : 'strength') || b.dataset.dial === 'duty' && !p.beat;
+  for (const id of ['track', 'grab', 'thumb']) $(id).style.display = dial ? '' : 'none';
+  $('guide').style.display = dial ? 'none' : ''; $('dial-done').hidden = $('dial').hidden = !dial; if (!dial) return;
+  const { name, min, max, step, get, text } = DIALS[dial]; Object.assign($('dial'), { min, max, step }); $('dial').value = get(p);
+  $('dial').setAttribute('aria-label', name); $('dial').setAttribute('aria-valuetext', text(p));
+}
+// The ring steps aside while the figure turns, and comes back once the point holds still.
+function stepRing(dt) {
+  const free = current && !listing && !test && nextPose === pose;
+  if (free) { const { x, y } = here; onScreen(current, here); rest = Math.hypot(here.x - x, here.y - y) > .3 ? 0 : rest + dt; ring.style.transform = `translate(${here.x}px,${here.y}px)`; if (!rest) laid = false; }
+  const on = free && (rest > .1 || held !== null); if (on && !laid) layRing();
+  ring.classList.toggle('on', !!on); if (!on) $('fps').classList.remove('under');
+}
+ring.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
+  if (b.id === 'ring-remove') return removeSelected();
+  if (b.id === 'kind') { current.type = current.type === 'pressure' ? 'temperature' : 'pressure'; latest = { type: current.type, heat: current.heat }; tune(current); savePoints(); paint(); return; }
+  const before = dial; dial = b.dataset.dial ?? null; paint();
+  (dial ? $('dial') : icons.find(i => i.dataset.dial === before))?.focus({ preventScroll: true }); });
+ring.addEventListener('keydown', e => { if (e.key === 'Escape' && dial) $('dial-done').click(); });
+$('dial').addEventListener('input', e => { if (!current || !dial) return; DIALS[dial].set(current, +e.target.value); paint(); savePoints(); });
+let held = null, heldAt = 0;   // the finger on the slider, and how far along it is
+function drag(e, first) {
+  const { from, to, flip } = arc, middle = (from + to) / 2, a = Math.atan2(e.clientY - here.y, e.clientX - here.x) - middle;
+  let t = Math.min(1, Math.max(0, Math.atan2(Math.sin(a), Math.cos(a)) / (to - from) + .5)); if (flip) t = 1 - t;
+  if (!first && Math.abs(t - heldAt) > .5) t = Math.round(heldAt);   // past one end it stays there, instead of jumping to the other
+  heldAt = t; const input = $('dial'); input.value = +input.min + t * (input.max - input.min); input.dispatchEvent(new Event('input'));
+}
+$('grab').addEventListener('pointerdown', e => { if (e.button !== 0 || held !== null) return; held = e.pointerId; $('grab').setPointerCapture(held); ring.classList.add('held'); drag(e, true); });
+$('grab').addEventListener('pointermove', e => { if (e.pointerId === held) drag(e); });
+for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) $('grab').addEventListener(end, e => { if (e.pointerId === held) { held = null; ring.classList.remove('held'); } });
+// On a phone the emptied panel looks like part of the stage, so a tap there does what a tap beside the body does.
+$('point').parentElement.addEventListener('click', e => { if (e.target !== e.currentTarget || !current || listing) return; if (dial) dial = null; else current = null; paint(); });
 
 // ---------- Speed readout and test ----------
 let frames = 0, since = 0, slowSeconds = 0, test = null;
@@ -835,7 +924,7 @@ function step(dt) {
     for (const m of parts[k.id]) m.visible = k.level > .002;
   }
   stepPoints(dt); stepFlows(dt);
-  glide(dt); controls.update(); renderer.render(scene, camera);
+  glide(dt); controls.update(); stepRing(dt); renderer.render(scene, camera);
 }
 let last = 0;
 function loop(now) { const ms = now - last; last = now; if (ms < 1000) { step(Math.min(ms, 100) / 1000); measure(ms); } requestAnimationFrame(loop); }

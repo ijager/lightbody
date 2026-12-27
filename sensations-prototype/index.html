@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Body sensations prototype</title>
-<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each pressure or a temperature, still or pulsing, draw paths in any color for energy to flow along, and pick them from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
+<meta name="claude:search" content="Interactive 3D prototype that shows bodily sensations on a translucent human figure of light, standing or seated cross-legged. Turn and zoom the body, switch forehead pressure, rising spine energy, heart opening and crown tingling on or off, and set the intensity and speed of each. Tap the body to place any number of points, each pressure or a temperature, still or pulsing, and adjust the selected one with a ring of icons around it. Draw paths in any color for energy to flow along, and pick everything from a list. Dark full-screen viewer with a small control panel and a speed test. A body map for meditation and energy sensations.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0b1312;--panel:#14201e;--on:#22322f;--ink:#eef4f1;--soft:#a9bab4;--c:#ffc46b}
@@ -49,12 +49,6 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #point button{padding:0 11px;font-size:15px;flex:none;border-radius:12px}
 @media(hover:hover){#point button:hover{background:#2c403c}}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-#types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-#types button{height:50px;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:12px;font-weight:500}
-#types button[aria-pressed=true]{background:var(--on)}
-#types i{flex:none;width:30px;height:30px;border-radius:50%}
-#type-pressure i{background:radial-gradient(#e9ecf4 26%,#0000 30% 44%,#e9ecf4aa 48% 53%,#0000 57% 63%,#e9ecf466 67%,#0000 72%)}
-#type-temperature i{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 72%,#ff5a1f)}
 #of-flow{height:94px;display:grid;gap:6px}
 #colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
 #colors button,#own-color{height:44px;display:grid;place-items:center;border-radius:12px;position:relative;cursor:pointer}
@@ -92,10 +86,31 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
  #placements{height:auto;max-height:none}
  .sl{grid-template-columns:minmax(0,1fr) 48px}.sl input{grid-column:1/-1;grid-row:2}
 }
-.sl:has(:disabled){opacity:.4}
-.sl :disabled{cursor:default}
-/* a point has four sliders; a little lower, they fit where the others have two, so the body keeps its size */
-@media(max-width:859px){#types button{height:44px}#of-point .sl{min-height:0;height:34.5px}#of-point input{height:34px}}
+/* The ring of controls around the selected point. Only its icons and its arc catch a finger, not the space between them. */
+#ring{position:fixed;left:0;top:0;width:0;height:0;z-index:2;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .16s,visibility .16s}
+#ring.on{opacity:1;visibility:visible}
+#ring svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#arc{position:absolute;left:-180px;top:-180px;width:360px;height:360px;touch-action:none}
+#guide{stroke:var(--ink);stroke-width:1;opacity:.28}
+#track path{stroke-width:6;stroke-linecap:butt}
+#grab{stroke:#0000;stroke-width:48;pointer-events:stroke;cursor:pointer;touch-action:none}
+#thumb{fill:var(--ink);stroke:var(--bg);stroke-width:3}
+#ring:has(#dial:focus-visible) #thumb{stroke:var(--ink);stroke-width:7;stroke-opacity:.45}
+#ring button{position:absolute;left:-22px;top:-22px;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:#14201ee6;pointer-events:auto;transform:translate(var(--x),var(--y));transition:transform .18s,opacity .16s}
+#ring button svg{width:24px;height:24px}
+#ring:not(.on) button{transform:translate(calc(var(--x)*.7),calc(var(--y)*.7))}
+#ring.held #dial-done{opacity:.25}
+#ring i{width:28px;height:28px;border-radius:50%}
+#ring .pressure{background:radial-gradient(#e9ecf4 26%,#0000 30% 44%,#e9ecf4aa 48% 53%,#0000 57% 63%,#e9ecf466 67%,#0000 72%)}
+#ring .temperature{background:linear-gradient(90deg,#4aa3ff,#cfd9d6 50%,#ffab40 72%,#ff5a1f)}
+#dial{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media(hover:hover){#ring button:hover{background:var(--on)}}
+@media(prefers-reduced-motion:reduce){#ring,#ring button{transition:none}}
+#fps{transition:opacity .16s}#fps.under{opacity:0;pointer-events:none}
+/* While the ring is there the panel empties but keeps its height, so the body stays where it is. On a phone it blends into the stage. */
+aside.bare :is(#list,#of-kind){visibility:hidden}
+@media(max-width:859px) and (min-height:481px){aside.bare{background:none;position:relative;overflow:visible}
+ aside.bare::before{content:"";position:absolute;inset:-48px 0 100%;background:linear-gradient(#0b131200,var(--bg));pointer-events:none}}
 @media(max-width:380px){.name{padding-left:9px;font-size:15px}.sl{grid-template-columns:122px minmax(0,1fr) 40px;gap:6px}}
 @media(max-height:480px) and (max-width:859px){body{grid-template:minmax(0,1fr)/minmax(0,1fr) 330px}}
 @media(max-width:859px) and (min-height:481px){h1{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
@@ -114,20 +129,24 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
   <div id="point"><button id="open-list" aria-expanded="false" aria-controls="placements"><span role="status"><b id="title"></b><span id="hint"></span></span></button><button id="draw">Draw flow</button><button id="undo" hidden>Undo</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
   <div id="placements" role="group" aria-label="Everything placed" hidden></div>
   <div id="list"></div>
-  <div id="types" role="group" aria-label="Kind of point" hidden><button data-type="pressure" id="type-pressure"><i></i>Pressure</button><button data-type="temperature" id="type-temperature"><i></i>Temperature</button></div>
   <div id="of-flow" hidden><div id="colors" role="group" aria-label="Flow color"><label id="own-color" title="Any color"><i></i><input type="color" id="color" aria-label="Any color"></label></div><div class="two"><button id="reverse">Reverse</button><button id="continue" aria-pressed="false">Continue</button></div></div>
   <div id="of-kind">
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>
     <div class="sl"><label for="speed" id="l-speed">Speed</label><input type="range" id="speed" min="0" max="3" step="0.1"><output id="o-speed"></output></div>
   </div>
-  <div id="of-point" hidden>
-    <div class="sl"><label for="size">Point size</label><input type="range" id="size" min="0" max="100" step="1"><output id="o-size"></output></div>
-    <div class="sl" id="row-strength"><label for="strength">Point strength</label><input type="range" id="strength" min="10" max="100" step="1"><output id="o-strength"></output></div>
-    <div class="sl" id="row-heat"><label for="heat">Temperature</label><input type="range" id="heat" min="-100" max="100" step="1"><output id="o-heat"></output></div>
-    <div class="sl"><label for="beat">Pulses a minute</label><input type="range" id="beat" min="28" max="160" step="4"><output id="o-beat"></output></div>
-    <div class="sl"><label for="duty">Duty cycle</label><input type="range" id="duty" min="10" max="90" step="5"><output id="o-duty"></output></div>
-  </div>
 </aside>
+<div id="ring" role="group" aria-label="Controls of the selected point">
+  <svg id="arc" viewBox="-180 -180 360 360" aria-hidden="true"><path id="guide"/><g id="track"></g><path id="grab"/><circle id="thumb" r="13"/></svg>
+  <button id="kind"><i></i></button>
+  <button data-dial="size" aria-label="Size" title="Size"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4 13.5 10.5M10 20H4v-6M4 20l6.5-6.5"/></svg></button>
+  <button data-dial="strength" aria-label="Strength" title="Strength"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.300 5.300 7 7M17 17l1.700 1.700M5.300 18.700 7 17M17 7l1.700-1.700"/></svg></button>
+  <button data-dial="heat" aria-label="Temperature" title="Temperature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 13.800V5a2.5 2.5 0 0 0-5 0v8.800a4.5 4.5 0 1 0 5 0Z"/><path d="M12 9v8"/><circle cx="12" cy="17.5" r="1.300" fill="currentColor"/></svg></button>
+  <button data-dial="beat" aria-label="Pulse" title="Pulse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12.5H7l2.5-7 4.5 13 2.5-6h5"/></svg></button>
+  <button data-dial="duty" aria-label="Duty cycle" title="Duty cycle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 17.5H6v-11h5v11h6v-11h4.5"/></svg></button>
+  <button id="ring-remove" aria-label="Remove" title="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.400L17.5 7M10.5 10.5v5.5M13.5 10.5v5.5"/></svg></button>
+  <button id="dial-done" aria-label="Back to all controls" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+  <input type="range" id="dial">
+</div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 <script type="module" src="app.js"></script>
 </body>
