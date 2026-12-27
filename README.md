@@ -13,7 +13,7 @@ Tapping or clicking the body adds points of your own:
 - The effect icon opens the four effects to choose from. Any other icon turns the ring into a curved slider, with the value written in the bar below the body. The check mark, or a tap elsewhere, leads back to the icons.
 - A tap on another point selects that one. While a point is selected, a tap in front of a chakra moves the point there instead of selecting the chakra. A tap beside the body, or Done, deselects.
 
-The ring keeps its size when you zoom, and steps aside while the figure turns. Near the edge of the screen it opens as a fan to the free side, so that it never covers the point.
+The ring keeps its size when you zoom, and steps aside while the figure turns. Near the edge of the screen it opens as a fan to the free side, so that it never covers the point. Flows have the same ring.
 
 The effects, for any point or chakra:
 
@@ -29,8 +29,8 @@ Pressure and temperature can also pulse, from 32 to 160 times a minute. Each bea
 **Draw flow** draws a path for energy to move along:
 
 - After pressing it, one stroke on the body draws the path, and energy runs in the direction of the stroke. A drag that starts beside the body, or two fingers, still turn the figure.
-- A tap anywhere on the glow of a flow selects it, and a mouse lights it up first. Pick a color or mix your own; sliders set its intensity and speed, and Reverse turns it around. A tap beside it, or Done, deselects.
-- **Continue** draws on from the end of the selected flow, marked by a ring. Turn the body in between, for example to go up the back, over the head and down the front. A gap between the ring and the new stroke is bridged over the skin. Undo takes back the last stroke.
+- A tap anywhere on the glow of a flow selects it, and a mouse lights it up first. The ring of icons opens at the spot that was tapped, with color, intensity, speed, reverse, continue and remove. A tap elsewhere on the flow brings the ring there. A tap beside it, or Done, deselects.
+- **Continue**, the pencil, draws on from the end of the selected flow, marked by a circle. Turn the body in between, for example to go up the back, over the head and down the front. A gap between the circle and the new stroke is bridged over the skin. Undo takes back the last stroke.
 - A stroke only continues over connected skin, so it does not jump from an arm to the hip behind it.
 
 The bright line shows on the side of the body where it was drawn. From the other side only a soft glow shines through.
