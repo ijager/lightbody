@@ -63,8 +63,11 @@ h1{font-size:22px;line-height:1.1;font-weight:600;margin:0}
 #own-color i{background:conic-gradient(#ff5f5f,#ffd24d,#6fe36f,#4dd9e6,#6d7dff,#f06bdc,#ff5f5f)}
 #own-color input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 #own-color:has(:focus-visible){outline:2px solid var(--ink)}
-#reverse{background:var(--on);border-radius:12px;font-weight:500}
-@media(hover:hover){#reverse:hover{background:#2c403c}}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.two button{background:var(--on);border-radius:12px;font-weight:500}
+.two [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#undo:disabled{color:#7d8f89;cursor:default}
+@media(hover:hover){.two button:not([aria-pressed=true]):hover{background:#2c403c}#point #undo:disabled:hover{background:none}}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 52px;border-radius:12px;align-items:center}
 .row.sel{background:var(--on)}
 .name{text-align:left;padding-left:12px;font-weight:500}
@@ -104,11 +107,11 @@ input::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;backgr
 <aside>
   <h1>Body sensations</h1>
   <p class="wide">Drag to turn the figure, scroll or pinch to zoom. Pick a sensation, or a point or flow of your own, to adjust it.</p>
-  <div id="point"><button id="open-list" aria-expanded="false" aria-controls="placements"><span role="status"><b id="title"></b><span id="hint"></span></span></button><button id="draw">Draw flow</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
+  <div id="point"><button id="open-list" aria-expanded="false" aria-controls="placements"><span role="status"><b id="title"></b><span id="hint"></span></span></button><button id="draw">Draw flow</button><button id="undo" hidden>Undo</button><button id="done" hidden>Done</button><button id="remove" hidden>Remove</button></div>
   <div id="placements" role="group" aria-label="Everything placed" hidden></div>
   <div id="list"></div>
   <div id="types" role="group" aria-label="Kind of point" hidden><button data-type="pressure" id="type-pressure"><i></i>Pressure</button><button data-type="temperature" id="type-temperature"><i></i>Temperature</button></div>
-  <div id="of-flow" hidden><div id="colors" role="group" aria-label="Flow color"><label id="own-color" title="Any color"><i></i><input type="color" id="color" aria-label="Any color"></label></div><button id="reverse">Reverse direction</button></div>
+  <div id="of-flow" hidden><div id="colors" role="group" aria-label="Flow color"><label id="own-color" title="Any color"><i></i><input type="color" id="color" aria-label="Any color"></label></div><div class="two"><button id="reverse">Reverse</button><button id="continue" aria-pressed="false">Continue</button></div></div>
   <div id="of-kind">
     <div class="sl"><label for="amount" id="l-amount">Intensity</label><input type="range" id="amount" min="0" max="100" step="1"><output id="o-amount"></output></div>
     <div class="sl"><label for="speed" id="l-speed">Speed</label><input type="range" id="speed" min="0" max="3" step="0.1"><output id="o-speed"></output></div>

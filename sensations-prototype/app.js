@@ -278,15 +278,15 @@ dress();   // never shown: it keeps the shaders ready, so that placing a point d
 // or on a thigh does not light up the next finger or the hand resting there.
 const FAR = .12 * SIZE.max;   // the largest point reaches no further
 let neighbours = null;
-// How far each vertex is from a place, walking over the skin and no further than the limit.
-function walk({ triangle, weights }, limit) {
+// How far each vertex is from a place, walking over the skin and no further than the limit. If given, via gets the vertex before each one.
+function walk({ triangle, weights }, limit, via) {
   if (!neighbours) { neighbours = Array.from({ length: COUNT }, () => new Set());
     for (let i = 0; i < T.length; i += 3) for (let j = 0; j < 3; j++) { const a = T[i + j], b = T[i + (j + 1) % 3]; neighbours[a].add(b); neighbours[b].add(a); } }
   const corners = [0, 1, 2].map(j => T[triangle * 3 + j]), at = [0, 1, 2].map(k => corners.reduce((t, v, j) => t + weights[j] * P[v * 3 + k], 0));
   const gap = (v, x, y, z) => Math.hypot(P[v * 3] - x, P[v * 3 + 1] - y, P[v * 3 + 2] - z);
   const far = new Map(corners.map(v => [v, gap(v, ...at)])), queue = [...corners];
   for (const v of queue) { const d = far.get(v);
-    for (const w of neighbours[v]) { const e = d + gap(w, P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); if (e < limit && e < (far.get(w) ?? 9)) { far.set(w, e); queue.push(w); } } }
+    for (const w of neighbours[v]) { const e = d + gap(w, P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); if (e < limit && e < (far.get(w) ?? 9)) { far.set(w, e); via?.set(w, v); queue.push(w); } } }
   return far;
 }
 function measureNear(p) {
@@ -355,7 +355,8 @@ function stepPoints(dt) {
   if (pressed) pressSkin();
   const ringed = hovered && !hovered.spots ? hovered : current;
   marker.visible = !!ringed; if (ringed) { marker.position.copy(ringed.u.spotAt.value); marker.material.uniforms.around.value = ringed.size * EDGE; }
-  ends.forEach((m, i) => { m.visible = !!flow; if (flow) m.position.copy(flow.path[i * (KNOTS - 1)]); });
+  ends.forEach((m, i) => { m.visible = !!flow && (i > 0 || !onward);   // while continuing, only the end it goes on from
+    if (flow) m.position.copy(flow.path[i * (KNOTS - 1)]); });
 }
 // The ring that shows which point is selected. It faces the viewer, and stays findable around a tiny point.
 const EDGE = .052;
@@ -596,9 +597,22 @@ function hover(e) {
 
 // ---------- Drawing a flow ----------
 // After pressing Draw flow, one stroke on the body draws. A drag that starts beside the body, or two fingers, still turn it.
-let stroke = null, tooShort = false, lastColor = FLOW.color;   // a new flow starts in the last colour chosen
-function draw(on) { if (!on) dropStroke(); drawing = on; tooShort = false; controls.enableRotate = true; controls.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN; }
-function dropStroke() { if (!stroke) return; stroke.flow.gone = true; stroke = null; }
+let stroke = null, tooShort = false, tooFar = false, onward = null, lastColor = FLOW.color;   // a new flow starts in the last colour chosen
+// While continuing the selected flow, onward holds how many places it had before each new stroke, for Undo.
+function draw(on, more = false) { if (!on) dropStroke(); drawing = on; onward = on && more ? [] : null; tooShort = tooFar = false; controls.enableRotate = true; controls.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN; }
+function dropStroke() { if (!stroke) return; const { flow: f, before } = stroke; stroke = null;
+  if (before) { f.spots.length = before; route(f); } else f.gone = true; }
+// The shortest way over the skin from one place to another, so that a flow can go on around the edge of the body or over the head.
+const REACH = .5;
+function skinWay(a, b) {
+  const via = new Map(), far = walk(a, REACH, via), to = onSkin(b, 'stand', 'position', new THREE.Vector3());
+  let v = null, least = REACH;
+  for (let j = 0; j < 3; j++) { const w = T[b.triangle * 3 + j], d = (far.get(w) ?? 9) + corner.fromArray(P, w * 3).distanceTo(to); if (d < least) { least = d; v = w; } }
+  if (v === null) return null;
+  const way = [b];
+  for (; v !== undefined; v = via.get(v)) { const i = T.indexOf(v); way.unshift({ triangle: Math.floor(i / 3), weights: [0, 1, 2].map(j => j === i % 3 ? 1 : 0) }); }
+  return way;
+}
 // The next place must be close by over the skin, so that a stroke along an arm does not jump to the hip behind it.
 const LEAP = .14;
 function joined(a, b) {
@@ -620,18 +634,25 @@ view.parentElement.addEventListener('pointerdown', e => {
   if (!e.isPrimary) { dropStroke(); return; }
   if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || nextPose !== pose || test) return;
   const slack = e.pointerType === 'mouse' ? 4 : 12, found = skinUnder(e.clientX, e.clientY, slack); if (!found) return;
-  dropStroke(); controls.enableRotate = false; move = null;
-  stroke = { id: e.pointerId, x: e.clientX, y: e.clientY, slack, flow: addFlow([found], { color: lastColor }) };
+  dropStroke();
+  const way = onward && skinWay(flow.spots.at(-1), found);
+  if (onward && !way) { tooFar = true; tooShort = false; paint(); return; }   // this drag turns the body instead
+  controls.enableRotate = false; move = null;
+  stroke = { id: e.pointerId, x: e.clientX, y: e.clientY, slack, flow: onward ? flow : addFlow([found], { color: lastColor }), before: onward ? flow.spots.length : 0, from: 0 };
+  if (way) { flow.spots.push(...way); route(flow); stroke.from = flow.u.len.value; }   // the bridge alone, from a stray tap, does not count
 }, true);
 view.addEventListener('pointermove', e => { if (stroke?.id === e.pointerId) extend(e.clientX, e.clientY, stroke.slack); });
 view.addEventListener('pointerup', e => { if (stroke?.id !== e.pointerId) return;
   extend(e.clientX, e.clientY, stroke.slack); const f = stroke.flow;
-  if (f.u.len.value < FLOW.shortest) { dropStroke(); controls.enableRotate = tooShort = true; }
+  if (f.u.len.value - stroke.from < FLOW.shortest) { dropStroke(); controls.enableRotate = tooShort = true; tooFar = false; }
+  else if (onward) { onward.push(stroke.before); stroke = null; tooShort = tooFar = false; controls.enableRotate = true; saveFlows(); }
   else { stroke = null; draw(false); flow = f; saveFlows(); }
   paint(); });
 view.addEventListener('pointercancel', e => { if (stroke?.id === e.pointerId) { dropStroke(); controls.enableRotate = true; } });
 $('draw').addEventListener('click', () => { current = flow = null; draw(!drawing); paint(); });
-$('reverse').addEventListener('click', () => { if (!flow) return; flow.spots.reverse(); route(flow); saveFlows(); });
+$('reverse').addEventListener('click', () => { if (!flow) return; flow.spots.reverse(); if (onward) onward = []; route(flow); saveFlows(); paint(); });
+$('continue').addEventListener('click', () => { if (flow) draw(!onward, true); paint(); });
+$('undo').addEventListener('click', () => { if (!onward?.length) return; dropStroke(); flow.spots.length = onward.pop(); route(flow); tooShort = tooFar = false; saveFlows(); paint(); });
 
 $('colors').innerHTML = COLORS.map(([name, hex]) => `<button data-color="${hex}" aria-label="${name}" title="${name}" style="--k:${hex}"><i></i></button>`).join('') + $('colors').innerHTML;
 function paintColor() {
@@ -669,10 +690,12 @@ let latest = {};   // a new point starts as the same kind of point as the last o
 function paintPoint() {
   const fine = matchMedia('(pointer: fine)').matches, tap = fine ? 'Click' : 'Tap', p = current, any = placed().length + drawn().length;
   const count = (n, one) => n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [];
-  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('remove').hidden = $('done').hidden = !p && !flow;
+  $('point').classList.toggle('sel', !!p || !!flow || drawing); $('done').hidden = !p && !flow; $('remove').hidden = !!onward || !p && !flow;
+  $('undo').hidden = !onward; $('undo').disabled = !onward?.length; $('continue').setAttribute('aria-pressed', !!onward);
   $('open-list').disabled = drawing || !any; $('open-list').setAttribute('aria-expanded', listing);
   $('draw').hidden = !!p || !!flow; $('draw').textContent = drawing ? 'Cancel' : 'Draw flow';
-  [$('title').textContent, $('hint').textContent] = drawing ? [tooShort ? 'Draw a longer line' : 'Draw on the body', 'Drag beside it to turn']
+  [$('title').textContent, $('hint').textContent] = onward ? [tooFar ? 'Start nearer the ring' : tooShort ? 'Draw a longer line' : 'Draw on from the ring', 'Drag beside it to turn']
+    : drawing ? [tooShort ? 'Draw a longer line' : 'Draw on the body', 'Drag beside it to turn']
     : p ? ['Your point', `${tap} the body to move it`] : flow ? ['Your flow', `${tap} beside it when done`]
     : [any ? [...count(placed().length, 'point'), ...count(drawn().length, 'flow')].join(', ') : 'Nothing placed yet', listing ? 'Choose one' : any ? `${tap} the body to add` : `${tap} to place a point`];
   if (!p) return;
@@ -732,7 +755,7 @@ $('placements').addEventListener('click', e => { const item = rows[e.target.clos
 $('placements').addEventListener('pointerover', e => { if (e.pointerType === 'mouse') hovered = rows[e.target.closest('button')?.dataset.row] ?? null; });
 $('placements').addEventListener('pointerleave', () => { hovered = null; });
 
-$('done').addEventListener('click', () => { current = flow = null; paint(); });
+$('done').addEventListener('click', () => { if (onward) draw(false); else current = flow = null; paint(); });
 $('size').addEventListener('input', e => { if (!current) return; current.size = sizeAt(+e.target.value); resize(current); paint(); savePoints(); });
 $('types').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !current) return;
   current.type = b.dataset.type; latest = { type: current.type, heat: current.heat }; tune(current); paint(); savePoints(); });
